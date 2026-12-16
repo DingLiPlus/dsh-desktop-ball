@@ -3,7 +3,7 @@
 - 日期：2026-12-16
 - 状态：已与用户逐段确认，进入实现
 - 目标运行时：DSH 0.3.0-rc.2（Desktop profile，Windows）
-- 包名：`@local/dsh-desktop-ball`
+- 包名：`@dingjiali/dsh-desktop-ball`
 
 ## 1. 目标与范围
 
@@ -24,7 +24,7 @@
 
 ```
 DSH Host 进程 (Electron Node 模式)
-  └─ Host 插件 @local/dsh-desktop-ball (host.js)
+  └─ Host 插件 @dingjiali/dsh-desktop-ball (host.js)
        ├─ 事件订阅：agent/status、tools/execute、approval/request、
        │           user-questions/request、agent/error、turn/end、agent/disposed
        ├─ status.js：纯函数聚合器 → 全局快照 JSON
