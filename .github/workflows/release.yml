@@ -1,0 +1,115 @@
+name: Publish release to npm
+
+# Every published GitHub Release is mirrored to npm automatically. The manual
+# trigger can backfill an existing tag (for example after a transient outage).
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish, for example v0.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: npm-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the released tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+
+      - name: Set up Node.js and the npm registry
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Verify release tag matches package.json
+        id: meta
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Release tag '$RELEASE_TAG' is not vX.Y.Z or vX.Y.Z-prerelease."
+            exit 1
+          fi
+          if [[ "$RELEASE_TAG" != "v$VERSION" ]]; then
+            echo "::error::Release tag is $RELEASE_TAG but package.json is $VERSION. Bump package.json, commit it to main, then publish the release."
+            exit 1
+          fi
+          if [[ "$VERSION" == *-* ]]; then
+            DIST_TAG=next
+          else
+            DIST_TAG=latest
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+          echo "Publishing @dingniuniu/dsh-desktop-ball@$VERSION with npm dist-tag '$DIST_TAG'."
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Check npm for an existing version
+        id: existing
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          PACKAGE_NAME="@dingniuniu/dsh-desktop-ball"
+          if PUBLISHED="$(npm view "${PACKAGE_NAME}@${VERSION}" version --registry=https://registry.npmjs.org --fetch-retries=3 2>/dev/null)"; then
+            PUBLISHED="$(printf '%s' "$PUBLISHED" | tr -d '"[:space:]')"
+            if [[ "$PUBLISHED" == "$VERSION" ]]; then
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+              echo "npm already has ${PACKAGE_NAME}@${VERSION}; skipping the upload." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          echo "exists=false" >> "$GITHUB_OUTPUT"
+          echo "Will publish ${PACKAGE_NAME}@${VERSION} to npm." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish package to npm
+        if: steps.existing.outputs.exists != 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
+            echo "::error::GitHub Actions secret NPM_TOKEN is missing. Configure a granular npm access token with read/write package access and bypass 2FA."
+            exit 1
+          fi
+          npm publish --access public --provenance --tag "$DIST_TAG"
+
+      - name: Verify the version is available on npm
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          PACKAGE_NAME="@dingniuniu/dsh-desktop-ball"
+          for attempt in $(seq 1 18); do
+            AVAILABLE="$(npm view "${PACKAGE_NAME}@${VERSION}" version --registry=https://registry.npmjs.org --fetch-retries=2 2>/dev/null | tr -d '"[:space:]' || true)"
+            if [[ "$AVAILABLE" == "$VERSION" ]]; then
+              echo "Verified ${PACKAGE_NAME}@${VERSION} on npm."
+              echo "Verified: https://www.npmjs.com/package/${PACKAGE_NAME}/v/${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Waiting for npm to expose ${VERSION} (attempt ${attempt}/18)..."
+            sleep 10
+          done
+          echo "::error::npm did not expose ${PACKAGE_NAME}@${VERSION} within three minutes."
+          exit 1

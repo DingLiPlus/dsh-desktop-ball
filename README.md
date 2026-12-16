@@ -77,6 +77,10 @@ DSH Host 进程
 - `engines.dsh`：`^0.3.0-rc.2`（按本机运行时 0.3.0-rc.2 声明；升级 DSH 大版本时需复核事件签名并更新该范围）。
 - 卸载：`dsh plugin --profile desktop remove @dingniuniu/dsh-desktop-ball`，或在插件管理界面移除后，删除 `~/.dsh/desktop-ball` 下的状态与日志（可选）。
 
+## 发布新版本
+
+每次在 GitHub 发布 Release，[Actions 工作流](.github/workflows/release.yml) 会运行测试并把同一版本自动同步到 npm：正式版发布到 `latest`，预发布版发布到 `next`。标签必须与 `package.json` 版本一致（例如 `v0.1.1` 对应 `0.1.1`）；npm 已有同版本时会幂等跳过，也可在 Actions 页面手动补发历史 Release。完整步骤、令牌权限与轮换说明见 [RELEASING.md](RELEASING.md)。
+
 ## 文件
 
 ```
@@ -94,6 +98,8 @@ docs/plans/2026-12-16-dsh-desktop-ball-design.md  经确认的设计文档
 test/status.test.mjs      聚合状态机单测（node --test）
 tools/drive.mjs, shot.ps1, mouse.ps1  手动驱动/截图/输入辅助脚本（仅测试用）
 LICENSE                   MIT 开源许可证
+.github/workflows/release.yml  发布 Release 时自动同步 npm 的工作流
+RELEASING.md              版本发布与 NPM_TOKEN 轮换指南
 ```
 
 ## 测试与验证
