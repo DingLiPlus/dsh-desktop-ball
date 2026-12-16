@@ -143,33 +143,43 @@ $xaml = @'
         Topmost="True" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize"
         SizeToContent="Manual" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
-    <RadialGradientBrush x:Key="BallBrushActive" GradientOrigin="0.30,0.26" Center="0.42,0.38" RadiusX="0.74" RadiusY="0.74">
-      <GradientStop Color="#9BE4FF" Offset="0"/>
-      <GradientStop Color="#3E97F4" Offset="0.36"/>
-      <GradientStop Color="#1550AC" Offset="0.76"/>
-      <GradientStop Color="#082A62" Offset="1"/>
+    <RadialGradientBrush x:Key="BallBrushActive" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
+      <GradientStop Color="#E6EBFCFF" Offset="0"/>
+      <GradientStop Color="#CC9FE8FF" Offset="0.06"/>
+      <GradientStop Color="#B34BB0FF" Offset="0.14"/>
+      <GradientStop Color="#C02476F2" Offset="0.24"/>
+      <GradientStop Color="#D9144CB4" Offset="0.34"/>
+      <GradientStop Color="#E60C3080" Offset="0.46"/>
+      <GradientStop Color="#EB0A255F" Offset="0.62"/>
+      <GradientStop Color="#D9071B45" Offset="0.80"/>
+      <GradientStop Color="#9905122C" Offset="1"/>
     </RadialGradientBrush>
-    <RadialGradientBrush x:Key="BallBrushIdle" GradientOrigin="0.30,0.26" Center="0.42,0.38" RadiusX="0.74" RadiusY="0.74">
-      <GradientStop Color="#C4D3E6" Offset="0"/>
-      <GradientStop Color="#7C94B4" Offset="0.42"/>
-      <GradientStop Color="#4A6385" Offset="0.80"/>
-      <GradientStop Color="#2A3C56" Offset="1"/>
+    <RadialGradientBrush x:Key="BallBrushIdle" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
+      <GradientStop Color="#E6ECF5FD" Offset="0"/>
+      <GradientStop Color="#CCBED2E8" Offset="0.07"/>
+      <GradientStop Color="#B385A0C4" Offset="0.18"/>
+      <GradientStop Color="#C2546F98" Offset="0.30"/>
+      <GradientStop Color="#D936517A" Offset="0.42"/>
+      <GradientStop Color="#E6263D5C" Offset="0.56"/>
+      <GradientStop Color="#D91A2D46" Offset="0.75"/>
+      <GradientStop Color="#99101E33" Offset="1"/>
     </RadialGradientBrush>
-    <RadialGradientBrush x:Key="BallBrushError" GradientOrigin="0.30,0.26" Center="0.42,0.38" RadiusX="0.74" RadiusY="0.74">
-      <GradientStop Color="#FFC3C3" Offset="0"/>
-      <GradientStop Color="#F0606A" Offset="0.38"/>
-      <GradientStop Color="#B4232E" Offset="0.78"/>
-      <GradientStop Color="#5C0D16" Offset="1"/>
+    <RadialGradientBrush x:Key="BallBrushError" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
+      <GradientStop Color="#E6FFF0EB" Offset="0"/>
+      <GradientStop Color="#CCFFD3CB" Offset="0.06"/>
+      <GradientStop Color="#B3FF9E9A" Offset="0.15"/>
+      <GradientStop Color="#C0F75B65" Offset="0.26"/>
+      <GradientStop Color="#D0CA2F3D" Offset="0.38"/>
+      <GradientStop Color="#E6941A2B" Offset="0.50"/>
+      <GradientStop Color="#EB6E1320" Offset="0.66"/>
+      <GradientStop Color="#D9410A14" Offset="0.85"/>
+      <GradientStop Color="#9926050C" Offset="1"/>
     </RadialGradientBrush>
-    <RadialGradientBrush x:Key="ShineBrush" GradientOrigin="0.5,0.5" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
-      <GradientStop Color="#B8FFFFFF" Offset="0"/>
+    <LinearGradientBrush x:Key="RimBrush" StartPoint="0.12,0.08" EndPoint="0.88,0.95">
+      <GradientStop Color="#E6FFFFFF" Offset="0"/>
+      <GradientStop Color="#33E0F2FF" Offset="0.5"/>
       <GradientStop Color="#00FFFFFF" Offset="1"/>
-    </RadialGradientBrush>
-    <RadialGradientBrush x:Key="BadgeBrush" GradientOrigin="0.40,0.34" Center="0.5,0.5" RadiusX="0.62" RadiusY="0.62">
-      <GradientStop Color="#FFFFFF" Offset="0"/>
-      <GradientStop Color="#F4F9FF" Offset="0.62"/>
-      <GradientStop Color="#D9E9FF" Offset="1"/>
-    </RadialGradientBrush>
+    </LinearGradientBrush>
   </Window.Resources>
   <Canvas x:Name="Root" Background="{x:Null}">
     <Grid x:Name="BallHost" Background="{x:Null}">
@@ -191,9 +201,68 @@ $xaml = @'
           <RotateTransform x:Name="RingRotate"/>
         </Ellipse.RenderTransform>
       </Ellipse>
-      <Ellipse x:Name="Shine" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{StaticResource ShineBrush}" IsHitTestVisible="False"/>
-      <Ellipse x:Name="Badge" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{StaticResource BadgeBrush}" Stroke="#B3FFFFFF" StrokeThickness="1" IsHitTestVisible="False"/>
-      <Path x:Name="Logo" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#4D6BFE" Stretch="Uniform" IsHitTestVisible="False"/>
+      <Viewbox x:Name="GlassLayer" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+        <Canvas Width="100" Height="100">
+          <Canvas.Clip>
+            <EllipseGeometry Center="50,50" RadiusX="48.5" RadiusY="48.5"/>
+          </Canvas.Clip>
+          <Ellipse Canvas.Left="0" Canvas.Top="0" Width="100" Height="100">
+            <Ellipse.Fill>
+              <RadialGradientBrush>
+                <GradientStop Color="#00FFFFFF" Offset="0.66"/>
+                <GradientStop Color="#1FFFFFFF" Offset="0.86"/>
+                <GradientStop Color="#80FFFFFF" Offset="1"/>
+              </RadialGradientBrush>
+            </Ellipse.Fill>
+          </Ellipse>
+          <Ellipse Canvas.Left="27" Canvas.Top="66" Width="46" Height="20" Opacity="0.55">
+            <Ellipse.Fill>
+              <RadialGradientBrush>
+                <GradientStop Color="#99E6F4FF" Offset="0"/>
+                <GradientStop Color="#00E6F4FF" Offset="1"/>
+              </RadialGradientBrush>
+            </Ellipse.Fill>
+          </Ellipse>
+          <Ellipse Canvas.Left="15" Canvas.Top="6" Width="70" Height="36" Opacity="0.85">
+            <Ellipse.Fill>
+              <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                <GradientStop Color="#B8FFFFFF" Offset="0"/>
+                <GradientStop Color="#3DFFFFFF" Offset="0.55"/>
+                <GradientStop Color="#00FFFFFF" Offset="1"/>
+              </LinearGradientBrush>
+            </Ellipse.Fill>
+            <Ellipse.RenderTransform>
+              <RotateTransform Angle="-16" CenterX="35" CenterY="18"/>
+            </Ellipse.RenderTransform>
+          </Ellipse>
+          <Ellipse Canvas.Left="27" Canvas.Top="14" Width="17" Height="9" Opacity="0.9">
+            <Ellipse.Fill>
+              <RadialGradientBrush>
+                <GradientStop Color="#F2FFFFFF" Offset="0"/>
+                <GradientStop Color="#00FFFFFF" Offset="1"/>
+              </RadialGradientBrush>
+            </Ellipse.Fill>
+            <Ellipse.RenderTransform>
+              <RotateTransform Angle="-24" CenterX="8.5" CenterY="4.5"/>
+            </Ellipse.RenderTransform>
+          </Ellipse>
+          <Path Data="M 8,50 A 42,42 0 0 1 47,8" Stroke="#E6EDF8FF" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+          <Path Data="M 91.5,56 A 42,42 0 0 1 58,90.7" Stroke="#668FD0FF" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+        </Canvas>
+      </Viewbox>
+      <Ellipse x:Name="Rim" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{StaticResource RimBrush}" StrokeThickness="1.2" IsHitTestVisible="False"/>
+      <Path x:Name="Logo" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" IsHitTestVisible="False">
+        <Path.Fill>
+          <LinearGradientBrush StartPoint="0.12,0.05" EndPoint="0.88,0.95">
+            <GradientStop Color="#F2FAFF" Offset="0"/>
+            <GradientStop Color="#C6E2FF" Offset="0.42"/>
+            <GradientStop Color="#9CCBFF" Offset="1"/>
+          </LinearGradientBrush>
+        </Path.Fill>
+        <Path.Effect>
+          <DropShadowEffect Color="#03102E" BlurRadius="5" ShadowDepth="1.2" Opacity="0.55"/>
+        </Path.Effect>
+      </Path>
       <Ellipse x:Name="HitBall" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="Transparent" Cursor="SizeAll"/>
     </Grid>
     <Border x:Name="Bubble" Visibility="Collapsed" Width="236" Background="#F8FFFFFF" BorderBrush="#2414233F"
@@ -228,15 +297,15 @@ $script:root = $window.FindName('Root')
 $script:ballHost = $window.FindName('BallHost')
 $script:ball = $window.FindName('Ball')
 $script:ring = $window.FindName('Ring')
-$script:shine = $window.FindName('Shine')
-$script:badge = $window.FindName('Badge')
+$script:glass = $window.FindName('GlassLayer')
+$script:rim = $window.FindName('Rim')
 $script:logo = $window.FindName('Logo')
 $script:hitBall = $window.FindName('HitBall')
 $script:ballShadow = $script:ball.Effect
 try {
     $logoFile = Join-Path $ScriptDir 'logo.svg'
     $logoText = [System.IO.File]::ReadAllText($logoFile, [System.Text.Encoding]::UTF8)
-    $logoMatch = [regex]::Match($logoText, 'd="([^"]+)"')
+    $logoMatch = [regex]::Match($logoText, '\sd="([^"]+)"')
     if ($logoMatch.Success) {
         $script:logo.Data = [System.Windows.Media.Geometry]::Parse('F1 ' + $logoMatch.Groups[1].Value)
     } else {
@@ -341,10 +410,13 @@ function Apply-Config {
     $script:ring.StrokeThickness = [Math]::Max(2.0, $sz * 0.04)
     $script:hitBall.Width = $script:ballHostSize
     $script:hitBall.Height = $script:ballHostSize
-    $badgeSize = $sz * 0.58
-    $script:badge.Width = $badgeSize
-    $script:badge.Height = $badgeSize
-    $logoSize = $sz * 0.44
+    $rimSize = $sz - 1.6
+    $script:rim.Width = $rimSize
+    $script:rim.Height = $rimSize
+    $script:rim.StrokeThickness = [Math]::Max(1.0, $sz * 0.024)
+    $script:glass.Width = $sz
+    $script:glass.Height = $sz
+    $logoSize = $sz * 0.56
     $script:logo.Width = $logoSize
     $script:logo.Height = $logoSize
 
@@ -353,12 +425,6 @@ function Apply-Config {
     $script:hoverScale.CenterY = $center
     $script:breathScale.CenterX = $center
     $script:breathScale.CenterY = $center
-
-    $shineW = $sz * 0.46
-    $shineH = $sz * 0.30
-    $script:shine.Width = $shineW
-    $script:shine.Height = $shineH
-    $script:shine.Margin = New-Object System.Windows.Thickness(($center - $sz * 0.29), ($center - $sz * 0.30), 0, 0)
 
     if (-not $script:hasShown) {
         if ($null -ne $script:saved) {

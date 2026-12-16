@@ -47,7 +47,7 @@ function send(obj) {
   child.stdin.write(JSON.stringify(obj) + '\n');
 }
 function sendConfig() {
-  send({ type: 'config', size: 64, opacity: 1, showBubble: true });
+  send({ type: 'config', size: 50, opacity: 0.6, showBubble: true });
 }
 let outBuf = '';
 child.stdout.setEncoding('utf8');
