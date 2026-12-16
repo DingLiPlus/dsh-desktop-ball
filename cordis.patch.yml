@@ -2,7 +2,7 @@
 # 插件加载后自行拉起 PowerShell/WPF 透明置顶窗；禁用或卸载本插件后窗口随之退出。
 - insert:
     - id: dsh-desktop-ball
-      name: "@dingjiali/dsh-desktop-ball"
+      name: "@dingniuniu/dsh-desktop-ball"
       config:
         size: 50
         opacity: 0.6

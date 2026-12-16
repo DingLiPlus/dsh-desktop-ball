@@ -5,14 +5,14 @@
 // page-owned ConfigPageForm (`view` / `form` owner props): values come from the
 // Host settings mirror and every save is a path operation fenced by a revision.
 window.__ModuleLoader__.load({
-  id: '@dingjiali/dsh-desktop-ball',
+  id: '@dingniuniu/dsh-desktop-ball',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
     const { useCallback, useEffect, useId, useState } = React;
 
     const NS = 'desktopBallSettings';
-    const ROW_KEY = '@dingjiali/dsh-desktop-ball#dsh-desktop-ball';
+    const ROW_KEY = '@dingniuniu/dsh-desktop-ball#dsh-desktop-ball';
 
     const zh = {
       summary: '调整 DSH 悬浮球的直径、不透明度与悬停气泡。',

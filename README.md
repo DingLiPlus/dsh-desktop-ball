@@ -1,10 +1,8 @@
-# DSH 桌面悬浮球（@dingjiali/dsh-desktop-ball）
+# DSH 桌面悬浮球（@dingniuniu/dsh-desktop-ball）
 
 在 Windows 桌面上显示一个始终置顶的悬浮状态球，实时聚合展示 DSH 顶层会话的运行状态。
 
 ![DSH 桌面悬浮球：插件说明页效果图（悬浮玻璃球展示会话状态与悬停气泡）](https://raw.githubusercontent.com/DingLiPlus/dsh-desktop-ball/main/docs/preview.png)
-
-*上图是插件说明页使用的效果图（`docs/preview.svg`；README 使用同款高清 PNG，便于在 GitHub 与 npm 页面直接渲染）。*
 
 ## 显示什么
 
@@ -33,7 +31,7 @@
 
 ```
 DSH Host 进程
-  └─ @dingjiali/dsh-desktop-ball (host.js, Host-only)
+  └─ @dingniuniu/dsh-desktop-ball (host.js, Host-only)
        ├─ 订阅 Cordis 事件：agent/created|status|error|disposed、
        │  tools/execute、approval/request、user-questions/request、
        │  subagent/start|end、session/event(turn/end)
@@ -74,10 +72,10 @@ DSH Host 进程
 
 ## 安装 / 卸载
 
-- npm 安装（推荐）：在 DSH 桌面版自带的命令行环境中执行 `dsh plugin --profile desktop add @dingjiali/dsh-desktop-ball`。DSH Desktop 的 `dsh` 启动器会调用内置包管理器把插件装入 desktop profile；安装后可在 **插件** 页查看并配置（若刚完成安装，按页面提示重启 DSH 或重新打开窗口）。安装前请先退出正在运行的 DSH Desktop，避免包管理器与当前进程同时改写 profile。
+- npm 安装（推荐）：在 DSH 桌面版自带的命令行环境中执行 `dsh plugin --profile desktop add @dingniuniu/dsh-desktop-ball`。DSH Desktop 的 `dsh` 启动器会调用内置包管理器把插件装入 desktop profile；安装后可在 **插件** 页查看并配置（若刚完成安装，按页面提示重启 DSH 或重新打开窗口）。安装前请先退出正在运行的 DSH Desktop，避免包管理器与当前进程同时改写 profile。
 - 本地开发安装：DSH → 插件 → 添加本地插件，选择本目录；或由 `plugin_manager install_bundle` 传入本目录绝对路径。本地目录以链接方式安装，源码修改会直接生效。
 - `engines.dsh`：`^0.3.0-rc.2`（按本机运行时 0.3.0-rc.2 声明；升级 DSH 大版本时需复核事件签名并更新该范围）。
-- 卸载：`dsh plugin --profile desktop remove @dingjiali/dsh-desktop-ball`，或在插件管理界面移除后，删除 `~/.dsh/desktop-ball` 下的状态与日志（可选）。
+- 卸载：`dsh plugin --profile desktop remove @dingniuniu/dsh-desktop-ball`，或在插件管理界面移除后，删除 `~/.dsh/desktop-ball` 下的状态与日志（可选）。
 
 ## 文件
 
