@@ -1,0 +1,9 @@
+# DSH 桌面悬浮球：单条 Host 插件行。
+# 插件加载后自行拉起 PowerShell/WPF 透明置顶窗；禁用或卸载本插件后窗口随之退出。
+- insert:
+    - id: dsh-desktop-ball
+      name: "@local/dsh-desktop-ball"
+      config:
+        size: 64
+        opacity: 1
+        showBubble: true

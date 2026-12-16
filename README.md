@@ -1,0 +1,94 @@
+# DSH 桌面悬浮球（@local/dsh-desktop-ball）
+
+在 Windows 桌面上显示一个始终置顶的悬浮状态球，实时聚合展示 DSH 顶层会话的运行状态。
+
+## 显示什么
+
+| 球体状态 | 含义 |
+| --- | --- |
+| 空闲（低饱和蓝灰） | 没有会话在运行 |
+| 思考中（蓝色 + 慢转虚线环） | 有会话在等模型输出 |
+| 执行工具（青色 + 快转虚线环） | 有会话正在执行工具调用 |
+| 子代理工作中（靛蓝虚线环） | 有子代理/workflow 子代理在跑（计入父会话） |
+| 等待你处理（琥珀色脉冲环） | 有会话正在等权限确认或提问回答 |
+| 出错（红色球体 + 红色虚线环 + 轻抖一次） | 会话报错，保持到该会话下一次运行开始 |
+
+全局优先级：**等待你处理 > 出错 > 运行中 > 空闲**。气泡只显示状态、各状态计数与通用活动描述；**不显示会话标题、提示词、命令参数或错误原文**。
+
+## 交互
+
+- 鼠标悬停在球上：弹出淡色气泡（状态、计数明细、最近活动时间）。
+- 左键按住球拖动：松手即保存位置；下次启动或插件重载后回到原位。若保存位置超出当前虚拟屏，会夹回（主屏右下角兜底）。
+- 右键菜单：
+  - **重置位置**：回到主屏右下角并保存。
+  - **本次运行中隐藏**：只隐藏本次 DSH 运行；重启 DSH 或重新启用本插件后恢复显示。
+
+## 工作原理
+
+```
+DSH Host 进程
+  └─ @local/dsh-desktop-ball (host.js, Host-only)
+       ├─ 订阅 Cordis 事件：agent/created|status|error|disposed、
+       │  tools/execute、approval/request、user-questions/request、
+       │  subagent/start|end、session/event(turn/end)
+       ├─ status.js：纯函数聚合器 → 聚合快照（state/tone/detail/计数/activity）
+       └─ spawn powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File overlay.ps1
+             stdin  ← config / state（JSON 行）
+             stdout → ready / hidden / duplicate
+```
+
+- 插件加载即启动悬浮窗；插件禁用/卸载/DSH 退出 → 关闭 stdin → 悬浮窗自行退出。
+- 悬浮窗异常退出时 Host 自动重启（60 秒内最多 3 次），超限停止并写宿主日志。
+- 状态文件：`~/.dsh/desktop-ball/state.json`（位置与尺寸）；诊断日志：`~/.dsh/desktop-ball/overlay.log` 与 `host.log`。
+- 单实例：命名互斥量 `Local\DshDesktopBallOverlay`，插件重载时不会出现两颗球。
+- 不写会话日志、不开 HTTP 端口、不访问网络、不需要任何凭据。
+
+## 配置
+
+在 profile patch 里覆盖 `dsh-desktop-ball` 行的 `config`（Host 侧会做归一化，缺省字段使用默认值）：
+
+```yaml
+- id: dsh-desktop-ball
+  config:
+    size: 64          # 球径 48–96 DIP
+    opacity: 1        # 球体不透明度 0.3–1
+    showBubble: true  # 是否启用悬停气泡
+```
+
+> 注意：profile patch 对同一行会整体替换 `config`；覆盖时请写全想保留的键（缺省会回落默认值）。
+
+## 安装 / 卸载
+
+- 安装：DSH → 插件 → 添加本地插件，选择本目录；或由 `plugin_manager install_bundle` 传入本目录绝对路径。
+- `engines.dsh`：`^0.3.0-rc.2`（按本机运行时 0.3.0-rc.2 声明；升级 DSH 大版本时需复核事件签名并更新该范围）。
+- 卸载：在插件管理中移除 `@local/dsh-desktop-ball`；随后可删除 `~/.dsh/desktop-ball` 下的状态与日志。
+
+## 文件
+
+```
+host.js                   Host 插件入口（inject: ['agents']）
+status.js                 纯函数聚合状态机
+overlay.ps1               悬浮窗（ASCII 脚本；UTF-8 中文文案在 locale/ui.zh.json）
+locale/ui.zh.json         悬浮窗本地化文案
+locale/zh.json, en.json   插件管理展示元数据（meta.title/description/detail）
+icon.svg                  插件图标
+docs/DETAIL.md, DETAIL.zh.md, preview.svg  插件详情图（无文字矢量插图）
+docs/plans/2026-12-16-dsh-desktop-ball-design.md  经确认的设计文档
+test/status.test.mjs      聚合状态机单测（node --test）
+tools/drive.mjs, shot.ps1, mouse.ps1  手动驱动/截图/输入辅助脚本（仅测试用）
+```
+
+## 测试与验证
+
+- `node --test test/status.test.mjs`：11 个用例，覆盖全局优先级、多会话计数、工具/等待环绕配对与异常清理、错误滞留与清除、子代理归属、活动时间、隐私（快照不含会话标识/消息/工具名）、非法输入。
+- 手动驱动 `overlay.ps1`（`tools/drive.mjs` + 物理坐标截图）：五态视觉、气泡内容与位置、悬停进出、拖动保存、重置位置、本次运行隐藏、退出清理，均已截图核对。
+- 真实 DSH 0.3.0-rc.2 Desktop：安装后 Host 挂载、悬浮窗 ready；本会话真实“思考中 / 执行工具 / 空闲”状态实时切换；拖动后位置写入并由重载恢复；禁用插件悬浮窗立即退出；右键“本次运行中隐藏”后 Host 不再重启；重新启用恢复显示。
+- 未在真实会话中制造“等待审批/提问”与“模型报错”来人工确认；这两种状态由驱动脚本截图 + 单测覆盖。
+- 仅在当前 Windows 11（2560×1600，125% 缩放，单显示器）上验证；多显示器混合 DPI 未实测（位置夹取按 WPF 虚拟屏坐标实现）。
+
+## 已知限制
+
+- 仅 Windows（依赖系统自带的 Windows PowerShell 5.1 + WPF）；其他平台插件会记录警告并保持静默。
+- 只统计顶层会话；子代理/workflow 的运行归入父会话，不单独计数。
+- “出错”态保持到该会话下一次运行开始（或 DSH 重启），不会自动定时消失。
+- 悬停气泡与菜单的中文文案当前固定为 `locale/ui.zh.json`；Host 快照里的状态词也是中文（本机自用范围）。

@@ -1,0 +1,116 @@
+// Manual driver for overlay.ps1: spawns the overlay, then polls
+// tools/.drive-command.txt for commands so the window can be driven from
+// another terminal / agent step:
+//   state <tone>         send a sample snapshot for idle|thinking|tool|subagent|waiting|error
+//   raw <json>           send one raw protocol line
+//   close                close overlay stdin (same as DSH exiting)
+//   quit                 kill overlay and stop the driver
+//   counts <tone> ...    same as state (kept for readability)
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const pkg = dirname(here);
+const cmdFile = join(here, '.drive-command.txt');
+
+function sample(tone) {
+  const now = Date.now();
+  const base = { type: 'state', tone, ts: now };
+  switch (tone) {
+    case 'idle':
+      return { ...base, state: 'idle', detail: '空闲', running: 0, waiting: 0, error: 0, idle: 2, total: 2, activity: null };
+    case 'thinking':
+      return { ...base, state: 'running', detail: '思考中', running: 1, waiting: 0, error: 0, idle: 2, total: 3, activity: { kind: 'thinking', label: '思考中', at: now - 4000 } };
+    case 'tool':
+      return { ...base, state: 'running', detail: '执行工具', running: 2, waiting: 0, error: 0, idle: 1, total: 3, activity: { kind: 'tool', label: '执行工具', at: now - 8000 } };
+    case 'subagent':
+      return { ...base, state: 'running', detail: '子代理工作中', running: 1, waiting: 0, error: 0, idle: 1, total: 2, activity: { kind: 'subagent', label: '子代理工作中', at: now - 12000 } };
+    case 'waiting':
+      return { ...base, state: 'waiting', detail: '等待你处理', running: 2, waiting: 1, error: 0, idle: 1, total: 4, activity: { kind: 'wait', label: '等待你处理', at: now - 3000 } };
+    case 'error':
+      return { ...base, state: 'error', detail: '出错', running: 0, waiting: 0, error: 1, idle: 2, total: 3, activity: { kind: 'error', label: '出错', at: now - 65000 } };
+    default:
+      return null;
+  }
+}
+
+const ps = process.env.DSH_BALL_POWERSHELL || 'powershell.exe';
+const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'overlay.ps1')], {
+  stdio: ['pipe', 'pipe', 'pipe'],
+  windowsHide: true,
+});
+
+let ready = false;
+function send(obj) {
+  child.stdin.write(JSON.stringify(obj) + '\n');
+}
+function sendConfig() {
+  send({ type: 'config', size: 64, opacity: 1, showBubble: true });
+}
+let outBuf = '';
+child.stdout.setEncoding('utf8');
+child.stdout.on('data', (chunk) => {
+  outBuf += chunk;
+  let i;
+  while ((i = outBuf.indexOf('\n')) >= 0) {
+    const line = outBuf.slice(0, i).trim();
+    outBuf = outBuf.slice(i + 1);
+    if (!line) continue;
+    console.log('[overlay]', line);
+    if (line.includes('"ready"') && !ready) {
+      ready = true;
+      sendConfig();
+      send(sample('idle'));
+    }
+  }
+});
+child.stderr.setEncoding('utf8');
+child.stderr.on('data', (c) => process.stderr.write('[overlay-err] ' + c));
+child.on('exit', (code, signal) => {
+  console.log('[driver] overlay exit', code, signal);
+  if (!stopping) process.exit(0);
+});
+
+let stopping = false;
+let busy = false;
+const timer = setInterval(() => {
+  if (busy || !existsSync(cmdFile)) return;
+  let text = '';
+  try { text = readFileSync(cmdFile, 'utf8'); } catch { return; }
+  if (!text.trim()) return;
+  busy = true;
+  writeFileSync(cmdFile, '', 'utf8');
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    try {
+      if (line.startsWith('state ') || line.startsWith('counts ')) {
+        const tone = line.split(/\s+/)[1];
+        const snap = sample(tone);
+        if (snap) send(snap); else console.log('[driver] unknown tone', tone);
+      } else if (line.startsWith('raw ')) {
+        child.stdin.write(line.slice(4) + '\n');
+      } else if (line === 'config') {
+        sendConfig();
+      } else if (line === 'close') {
+        console.log('[driver] closing stdin');
+        child.stdin.end();
+      } else if (line === 'quit') {
+        stopping = true;
+        child.kill();
+        clearInterval(timer);
+        setTimeout(() => process.exit(0), 300);
+      } else {
+        console.log('[driver] unknown command', line);
+      }
+    } catch (err) {
+      console.log('[driver] command failed', line, err.message);
+    }
+  }
+  busy = false;
+}, 100);
+
+setTimeout(() => { if (!ready) sendConfig(); }, 2500);
+console.log('[driver] started, pid', child.pid);

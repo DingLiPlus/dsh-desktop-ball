@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  <defs>
+    <radialGradient id="dshBallIconFill" cx="0.34" cy="0.28" r="0.82">
+      <stop offset="0" stop-color="#9BE4FF"/>
+      <stop offset="0.4" stop-color="#2F8BF0"/>
+      <stop offset="1" stop-color="#0B2D66"/>
+    </radialGradient>
+  </defs>
+  <circle cx="18" cy="18" r="14.4" fill="none" stroke="#4FB8FF" stroke-width="1.8" stroke-dasharray="4.2 2.6" stroke-linecap="round" transform="rotate(-38 18 18)" opacity="0.9"/>
+  <circle cx="18" cy="18" r="11" fill="url(#dshBallIconFill)"/>
+  <circle cx="18" cy="18" r="1.9" fill="#F2FBFF"/>
+</svg>

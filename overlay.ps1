@@ -1,0 +1,800 @@
+# DSH desktop status ball overlay (Windows PowerShell 5.1 + WPF).
+# ASCII-only on purpose: localized strings live in locale/ui.zh.json (UTF-8).
+# Protocol on stdin/stdout: one JSON object per line.
+#   stdin  <- {"type":"config","size":64,"opacity":1,"showBubble":true}
+#             {"type":"state","state":"waiting","tone":"waiting","detail":"...","running":2,
+#              "waiting":1,"error":0,"idle":1,"total":4,"activity":{"kind":"tool","label":"...","at":1765...}}
+#   stdout -> {"type":"ready"} after the window is shown
+#             {"type":"hidden"} when the user picked "hide for this session"
+param()
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
+Add-Type -AssemblyName System.Core
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class DshBallNative {
+    [DllImport("user32.dll", SetLastError = true)] public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+    [DllImport("user32.dll", SetLastError = true)] public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool SetProcessDPIAware();
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L; public int T; public int R; public int B; }
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    public static bool CursorInWindow(IntPtr hWnd) {
+        RECT r;
+        if (!GetWindowRect(hWnd, out r)) return false;
+        POINT p;
+        if (!GetCursorPos(out p)) return false;
+        return p.X >= r.L && p.X <= r.R && p.Y >= r.T && p.Y <= r.B;
+    }
+}
+"@
+
+try {
+    if (-not [DshBallNative]::SetProcessDpiAwarenessContext([IntPtr](-4))) {
+        [DshBallNative]::SetProcessDPIAware() | Out-Null
+    }
+} catch { }
+
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$StateDir = Join-Path $env:USERPROFILE '.dsh\desktop-ball'
+$StateFile = Join-Path $StateDir 'state.json'
+$LogFile = Join-Path $StateDir 'overlay.log'
+$UiFile = Join-Path $ScriptDir 'locale\ui.zh.json'
+
+if (-not (Test-Path -LiteralPath $StateDir)) {
+    New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
+}
+
+function Write-Log([string]$message) {
+    try {
+        if ((Test-Path -LiteralPath $LogFile) -and ((Get-Item -LiteralPath $LogFile).Length -gt 262144)) {
+            Move-Item -LiteralPath $LogFile -Destination ($LogFile + '.old') -Force
+        }
+        $line = "{0} {1}" -f ([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss.fff')), $message
+        [System.IO.File]::AppendAllText($LogFile, $line + "`r`n", [System.Text.Encoding]::UTF8)
+    } catch { }
+}
+
+function Write-Stdout([string]$line) {
+    try {
+        [Console]::Out.WriteLine($line)
+        [Console]::Out.Flush()
+    } catch { }
+}
+
+function Read-Ui {
+    $raw = [System.IO.File]::ReadAllText($UiFile, [System.Text.Encoding]::UTF8)
+    return ($raw | ConvertFrom-Json)
+}
+
+function Test-Number($v) {
+    if ($null -eq $v) { return $false }
+    try {
+        $d = [double]$v
+        return (-not [double]::IsNaN($d)) -and (-not [double]::IsInfinity($d))
+    } catch { return $false }
+}
+
+# ---------------------------------------------------------------- single instance
+$script:createdNew = $false
+$script:mutex = New-Object System.Threading.Mutex($true, 'Local\DshDesktopBallOverlay', [ref]$script:createdNew)
+if (-not $script:createdNew) {
+    Write-Stdout '{"type":"duplicate"}'
+    exit 3
+}
+
+# ---------------------------------------------------------------- UI strings and state
+try {
+    $script:ui = Read-Ui
+} catch {
+    Write-Log "cannot read ui strings: $($_.Exception.Message)"
+    exit 4
+}
+if ($null -eq $script:ui.activityFormat) { $script:ui | Add-Member -NotePropertyName activityFormat -NotePropertyValue '{0} / {1}' }
+if ($null -eq $script:ui.countSeparator) { $script:ui | Add-Member -NotePropertyName countSeparator -NotePropertyValue ' / ' }
+
+try {
+    $script:saved = $null
+    if (Test-Path -LiteralPath $StateFile) {
+        $j = [System.IO.File]::ReadAllText($StateFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        if ((Test-Number $j.x) -and (Test-Number $j.y)) { $script:saved = @{ x = [double]$j.x; y = [double]$j.y } }
+    }
+} catch {
+    Write-Log "cannot read state file: $($_.Exception.Message)"
+    $script:saved = $null
+}
+
+$script:size = 64
+$script:opacityValue = 1.0
+$script:showBubble = $true
+$script:pad = 12
+$script:margin = 16
+$script:gap = 6
+$script:bubbleWidth = 236
+$script:ballHostSize = 0
+$script:W = 0
+$script:baseLeft = 0.0
+$script:baseTop = 0.0
+$script:tone = ''
+$script:toneCfg = $null
+$script:snapshot = $null
+$script:bubbleOpen = $false
+$script:pendingRead = $null
+$script:pointerInBubble = $false
+$script:pollTimer = $null
+$script:hideTimer = $null
+$script:lastActivityText = ''
+$script:hasShown = $false
+$script:geo = $null
+$script:hwnd = [IntPtr]::Zero
+
+# ---------------------------------------------------------------- XAML
+$xaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DSH Desktop Ball" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize"
+        SizeToContent="Manual" UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Window.Resources>
+    <RadialGradientBrush x:Key="BallBrushActive" GradientOrigin="0.30,0.26" Center="0.42,0.38" RadiusX="0.74" RadiusY="0.74">
+      <GradientStop Color="#9BE4FF" Offset="0"/>
+      <GradientStop Color="#3E97F4" Offset="0.36"/>
+      <GradientStop Color="#1550AC" Offset="0.76"/>
+      <GradientStop Color="#082A62" Offset="1"/>
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="BallBrushIdle" GradientOrigin="0.30,0.26" Center="0.42,0.38" RadiusX="0.74" RadiusY="0.74">
+      <GradientStop Color="#C4D3E6" Offset="0"/>
+      <GradientStop Color="#7C94B4" Offset="0.42"/>
+      <GradientStop Color="#4A6385" Offset="0.80"/>
+      <GradientStop Color="#2A3C56" Offset="1"/>
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="BallBrushError" GradientOrigin="0.30,0.26" Center="0.42,0.38" RadiusX="0.74" RadiusY="0.74">
+      <GradientStop Color="#FFC3C3" Offset="0"/>
+      <GradientStop Color="#F0606A" Offset="0.38"/>
+      <GradientStop Color="#B4232E" Offset="0.78"/>
+      <GradientStop Color="#5C0D16" Offset="1"/>
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="ShineBrush" GradientOrigin="0.5,0.5" Center="0.5,0.5" RadiusX="0.5" RadiusY="0.5">
+      <GradientStop Color="#B8FFFFFF" Offset="0"/>
+      <GradientStop Color="#00FFFFFF" Offset="1"/>
+    </RadialGradientBrush>
+  </Window.Resources>
+  <Canvas x:Name="Root" Background="{x:Null}">
+    <Grid x:Name="BallHost" Background="{x:Null}">
+      <Grid.RenderTransform>
+        <TransformGroup>
+          <ScaleTransform x:Name="HoverScale"/>
+          <ScaleTransform x:Name="BreathScale"/>
+          <TranslateTransform x:Name="Shake"/>
+        </TransformGroup>
+      </Grid.RenderTransform>
+      <Ellipse x:Name="Ball" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{StaticResource BallBrushActive}">
+        <Ellipse.Effect>
+          <DropShadowEffect Color="#3AA8FF" BlurRadius="26" ShadowDepth="0" Opacity="0.6"/>
+        </Ellipse.Effect>
+      </Ellipse>
+      <Ellipse x:Name="Ring" HorizontalAlignment="Center" VerticalAlignment="Center" StrokeThickness="2.4"
+               StrokeDashCap="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
+        <Ellipse.RenderTransform>
+          <RotateTransform x:Name="RingRotate"/>
+        </Ellipse.RenderTransform>
+      </Ellipse>
+      <Ellipse x:Name="Shine" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{StaticResource ShineBrush}" IsHitTestVisible="False"/>
+      <Ellipse x:Name="Core" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#E6FFFFFF" IsHitTestVisible="False"/>
+      <Ellipse x:Name="HitBall" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="Transparent" Cursor="SizeAll"/>
+    </Grid>
+    <Border x:Name="Bubble" Visibility="Collapsed" Width="236" Background="#F8FFFFFF" BorderBrush="#2414233F"
+            BorderThickness="1" CornerRadius="12" Padding="13,10,13,11" SnapsToDevicePixels="True">
+      <Border.Effect>
+        <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="2" Opacity="0.28"/>
+      </Border.Effect>
+      <StackPanel>
+        <StackPanel Orientation="Horizontal">
+          <Ellipse x:Name="BubbleDot" Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="BubbleTitle" FontSize="14" FontWeight="SemiBold" Foreground="#16233B"
+                     FontFamily="Microsoft YaHei UI, Segoe UI"/>
+        </StackPanel>
+        <TextBlock x:Name="BubbleCounts" Margin="0,5,0,0" FontSize="11.5" Foreground="#586A85"
+                   TextWrapping="Wrap" FontFamily="Microsoft YaHei UI, Segoe UI" LineHeight="17"/>
+        <TextBlock x:Name="BubbleActivity" Margin="0,4,0,0" FontSize="11" Foreground="#7F8FA6"
+                   TextWrapping="Wrap" FontFamily="Microsoft YaHei UI, Segoe UI"/>
+      </StackPanel>
+    </Border>
+  </Canvas>
+</Window>
+'@
+
+try {
+    $window = [System.Windows.Markup.XamlReader]::Load([System.Xml.XmlReader]::Create([System.IO.StringReader]::new($xaml)))
+} catch {
+    Write-Log "xaml load failed: $($_.Exception.Message)"
+    exit 5
+}
+$script:window = $window
+$script:root = $window.FindName('Root')
+$script:ballHost = $window.FindName('BallHost')
+$script:ball = $window.FindName('Ball')
+$script:ring = $window.FindName('Ring')
+$script:shine = $window.FindName('Shine')
+$script:core = $window.FindName('Core')
+$script:hitBall = $window.FindName('HitBall')
+$script:ballShadow = $script:ball.Effect
+$script:hoverScale = $window.FindName('HoverScale')
+$script:breathScale = $window.FindName('BreathScale')
+$script:shake = $window.FindName('Shake')
+$script:ringRotate = $window.FindName('RingRotate')
+$script:bubble = $window.FindName('Bubble')
+$script:bubbleDot = $window.FindName('BubbleDot')
+$script:bubbleTitle = $window.FindName('BubbleTitle')
+$script:bubbleCounts = $window.FindName('BubbleCounts')
+$script:bubbleActivity = $window.FindName('BubbleActivity')
+
+# ---------------------------------------------------------------- position helpers
+function Get-VirtualScreen {
+    return @{
+        left = [double][System.Windows.SystemParameters]::VirtualScreenLeft
+        top = [double][System.Windows.SystemParameters]::VirtualScreenTop
+        width = [double][System.Windows.SystemParameters]::VirtualScreenWidth
+        height = [double][System.Windows.SystemParameters]::VirtualScreenHeight
+    }
+}
+
+function Get-DefaultPosition {
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    $x = $wa.Right - $script:W - 24
+    $y = $wa.Bottom - $script:W - 24
+    $vs = Get-VirtualScreen
+    if ($x -lt $vs.left) { $x = $vs.left }
+    if ($y -lt $vs.top) { $y = $vs.top }
+    return @{ x = [double]$x; y = [double]$y }
+}
+
+function Get-ClampedPosition([double]$x, [double]$y) {
+    $vs = Get-VirtualScreen
+    $maxX = $vs.left + $vs.width - $script:W
+    $maxY = $vs.top + $vs.height - $script:W
+    if ((Test-Number $x) -and (Test-Number $y) -and $x -ge $vs.left -and $x -le $maxX -and $y -ge $vs.top -and $y -le $maxY) {
+        return @{ x = $x; y = $y }
+    }
+    return (Get-DefaultPosition)
+}
+
+function Save-Position {
+    try {
+        $payload = [ordered]@{ x = [Math]::Round($script:baseLeft, 1); y = [Math]::Round($script:baseTop, 1); size = $script:size }
+        $json = ($payload | ConvertTo-Json -Compress)
+        [System.IO.File]::WriteAllText($StateFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+    } catch { Write-Log "save position failed: $($_.Exception.Message)" }
+}
+
+function Set-CompactWindow {
+    $script:window.Width = $script:W
+    $script:window.Height = $script:W
+    $script:window.Left = $script:baseLeft
+    $script:window.Top = $script:baseTop
+    [System.Windows.Controls.Canvas]::SetLeft($script:ballHost, $script:margin)
+    [System.Windows.Controls.Canvas]::SetTop($script:ballHost, $script:margin)
+}
+
+function Set-CompactPosition([double]$x, [double]$y) {
+    $p = Get-ClampedPosition $x $y
+    $script:baseLeft = $p.x
+    $script:baseTop = $p.y
+    if ($script:bubbleOpen) { Hide-Bubble }
+    Set-CompactWindow
+}
+
+# ---------------------------------------------------------------- layout / config
+function Apply-Config {
+    $sz = 64.0
+    if (Test-Number $script:pendingConfig.size) { $sz = [double]$script:pendingConfig.size }
+    if ($sz -lt 48) { $sz = 48 }
+    if ($sz -gt 96) { $sz = 96 }
+    $script:size = $sz
+    $script:ballHostSize = $sz + 2 * $script:pad
+    $script:W = $script:ballHostSize + 2 * $script:margin
+
+    if (Test-Number $script:pendingConfig.opacity) {
+        $op = [double]$script:pendingConfig.opacity
+        if ($op -lt 0.3) { $op = 0.3 }
+        if ($op -gt 1) { $op = 1 }
+        $script:opacityValue = $op
+    }
+    if ($null -ne $script:pendingConfig.showBubble) { $script:showBubble = [bool]$script:pendingConfig.showBubble }
+
+    $script:ball.Width = $sz
+    $script:ball.Height = $sz
+    $script:ballHost.Width = $script:ballHostSize
+    $script:ballHost.Height = $script:ballHostSize
+    $script:ballHost.Opacity = $script:opacityValue
+    $ringSize = $sz + 10
+    $script:ring.Width = $ringSize
+    $script:ring.Height = $ringSize
+    $script:ringRotate.CenterX = $ringSize / 2.0
+    $script:ringRotate.CenterY = $ringSize / 2.0
+    $script:ring.StrokeThickness = [Math]::Max(2.0, $sz * 0.04)
+    $script:hitBall.Width = $script:ballHostSize
+    $script:hitBall.Height = $script:ballHostSize
+    $script:core.Width = $sz * 0.13
+    $script:core.Height = $sz * 0.13
+
+    $center = $script:ballHostSize / 2.0
+    $script:hoverScale.CenterX = $center
+    $script:hoverScale.CenterY = $center
+    $script:breathScale.CenterX = $center
+    $script:breathScale.CenterY = $center
+
+    $shineW = $sz * 0.46
+    $shineH = $sz * 0.30
+    $script:shine.Width = $shineW
+    $script:shine.Height = $shineH
+    $script:shine.Margin = New-Object System.Windows.Thickness(($center - $sz * 0.29), ($center - $sz * 0.30), 0, 0)
+
+    if (-not $script:hasShown) {
+        if ($null -ne $script:saved) {
+            $p = Get-ClampedPosition $script:saved.x $script:saved.y
+            $script:baseLeft = $p.x
+            $script:baseTop = $p.y
+        } else {
+            $d = Get-DefaultPosition
+            $script:baseLeft = $d.x
+            $script:baseTop = $d.y
+        }
+    } else {
+        $p = Get-ClampedPosition $script:baseLeft $script:baseTop
+        $script:baseLeft = $p.x
+        $script:baseTop = $p.y
+    }
+    Set-CompactWindow
+    if ($script:bubbleOpen) { Show-Bubble }
+}
+
+$script:pendingConfig = [pscustomobject]@{ size = 64; opacity = 1; showBubble = $true }
+
+# ---------------------------------------------------------------- tones and animations
+$script:tones = @{
+    idle = @{
+        ball = 'BallBrushIdle'; ring = '#7E96B8'; ringOpacity = 0.50; dash = $null; rotate = 0;
+        breathFrom = 1.0; breathTo = 1.028; breathSec = 3.2; shadow = '#6C8DC2'; shadowOpacity = 0.40;
+        title = '#5B6B85'; dot = '#8FA3BF'; hover = 1.05; shake = $false
+    }
+    thinking = @{
+        ball = 'BallBrushActive'; ring = '#5AB7FF'; ringOpacity = 0.92; dash = @(2.2, 1.6); rotate = 3.2;
+        breathFrom = 1.0; breathTo = 1.035; breathSec = 1.8; shadow = '#3AA8FF'; shadowOpacity = 0.62;
+        title = '#1E63C7'; dot = '#2F8BF0'; hover = 1.06; shake = $false
+    }
+    tool = @{
+        ball = 'BallBrushActive'; ring = '#5CE1E6'; ringOpacity = 1.0; dash = @(3.0, 1.2); rotate = 0.85;
+        breathFrom = 1.0; breathTo = 1.04; breathSec = 0.9; shadow = '#2FD4DE'; shadowOpacity = 0.70;
+        title = '#0B7285'; dot = '#19BFCB'; hover = 1.06; shake = $false
+    }
+    subagent = @{
+        ball = 'BallBrushActive'; ring = '#9BB8FF'; ringOpacity = 0.95; dash = @(1.6, 1.2); rotate = 1.55;
+        breathFrom = 1.0; breathTo = 1.03; breathSec = 1.5; shadow = '#6F8FFF'; shadowOpacity = 0.66;
+        title = '#3B5BDB'; dot = '#6F8FFF'; hover = 1.06; shake = $false
+    }
+    waiting = @{
+        ball = 'BallBrushActive'; ring = '#FFB020'; ringOpacity = 1.0; dash = $null; rotate = 0;
+        breathFrom = 1.0; breathTo = 1.075; breathSec = 0.6; shadow = '#FFB020'; shadowOpacity = 0.78;
+        title = '#B26A00'; dot = '#FFB020'; hover = 1.07; shake = $false
+    }
+    error = @{
+        ball = 'BallBrushError'; ring = '#FF9A9A'; ringOpacity = 0.95; dash = @(1.2, 1.0); rotate = 0;
+        breathFrom = 1.0; breathTo = 1.02; breathSec = 2.6; shadow = '#FF5A5F'; shadowOpacity = 0.75;
+        title = '#C92A2F'; dot = '#E5484D'; hover = 1.06; shake = $true
+    }
+}
+
+function Clear-Breath {
+    $script:breathScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+    $script:breathScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+}
+
+function Start-Breath([double]$from, [double]$to, [double]$seconds) {
+    Clear-Breath
+    $dur = [TimeSpan]::FromSeconds($seconds)
+    foreach ($prop in @([System.Windows.Media.ScaleTransform]::ScaleXProperty, [System.Windows.Media.ScaleTransform]::ScaleYProperty)) {
+        $a = [System.Windows.Media.Animation.DoubleAnimation]::new($from, $to, $dur)
+        $a.AutoReverse = $true
+        $a.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+        $script:breathScale.BeginAnimation($prop, $a)
+    }
+}
+
+function Stop-Rotate {
+    $script:ringRotate.BeginAnimation([System.Windows.Media.RotateTransform]::AngleProperty, $null)
+}
+
+function Start-Rotate([double]$seconds) {
+    Stop-Rotate
+    $a = [System.Windows.Media.Animation.DoubleAnimation]::new(0.0, 360.0, [TimeSpan]::FromSeconds($seconds))
+    $a.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+    $script:ringRotate.BeginAnimation([System.Windows.Media.RotateTransform]::AngleProperty, $a)
+}
+
+function Stop-Shake {
+    $script:shake.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $null)
+    $script:shake.X = 0.0
+}
+
+function Start-Shake {
+    Stop-Shake
+    $a = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+    $a.Duration = [TimeSpan]::FromSeconds(0.36)
+    $keys = @(
+        @(0.0, 0.0), @(0.15, -4.0), @(0.35, 4.0), @(0.55, -2.6), @(0.75, 2.6), @(1.0, 0.0)
+    )
+    foreach ($k in $keys) {
+        $kf = [System.Windows.Media.Animation.LinearDoubleKeyFrame]::new([double]$k[1], [System.Windows.Media.Animation.KeyTime]::FromPercent([double]$k[0]))
+        $a.KeyFrames.Add($kf)
+    }
+    $script:shake.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $a)
+}
+
+function Set-Tone([string]$tone) {
+    if (-not $script:tones.ContainsKey($tone)) { $tone = 'idle' }
+    $script:tone = $tone
+    $cfg = $script:tones[$tone]
+    $script:toneCfg = $cfg
+
+    $brush = $script:window.FindResource($cfg.ball)
+    if ($null -ne $brush) { $script:ball.Fill = $brush }
+    $script:ring.Stroke = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.ColorConverter]::ConvertFromString($cfg.ring))
+    $script:ring.Opacity = [double]$cfg.ringOpacity
+
+    if ($null -eq $cfg.dash) {
+        $script:ring.StrokeDashArray = $null
+    } else {
+        $d = New-Object System.Windows.Media.DoubleCollection
+        foreach ($v in $cfg.dash) { $d.Add([double]$v) }
+        $script:ring.StrokeDashArray = $d
+    }
+
+    $script:ballShadow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString($cfg.shadow)
+    $script:ballShadow.Opacity = [double]$cfg.shadowOpacity
+
+    Stop-Rotate
+    if ([double]$cfg.rotate -gt 0) { Start-Rotate ([double]$cfg.rotate) }
+    Start-Breath ([double]$cfg.breathFrom) ([double]$cfg.breathTo) ([double]$cfg.breathSec)
+    if ($cfg.shake) { Start-Shake } else { Stop-Shake }
+    Write-Log "tone -> $tone"
+}
+
+# ---------------------------------------------------------------- bubble
+function Get-ActivityText {
+    if ($null -eq $script:snapshot) { return $script:ui.noActivity }
+    $act = $script:snapshot.activity
+    if ($null -eq $act -or -not (Test-Number $act.at)) { return $script:ui.noActivity }
+    $nowMs = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
+    $delta = [Math]::Max(0.0, [double]$nowMs - [double]$act.at)
+    $sec = [int][Math]::Floor($delta / 1000.0)
+    if ($sec -lt 3) { $rel = [string]$script:ui.justNow }
+    elseif ($sec -lt 60) { $rel = [string]($script:ui.secondsAgo -f $sec) }
+    elseif ($sec -lt 3600) { $rel = [string]($script:ui.minutesAgo -f [int][Math]::Floor($sec / 60.0)) }
+    else { $rel = [string]($script:ui.hoursAgo -f [int][Math]::Floor($sec / 3600.0)) }
+    $label = [string]$act.label
+    if ([string]::IsNullOrEmpty($label)) { return $rel }
+    return [string]($script:ui.activityFormat -f $label, $rel)
+}
+
+function Get-CountsText {
+    $s = $script:snapshot
+    $parts = New-Object System.Collections.Generic.List[string]
+    if ($null -ne $s) {
+        if ([int]$s.waiting -gt 0) { $parts.Add([string]($script:ui.countWaiting -f [int]$s.waiting)) }
+        if ([int]$s.error -gt 0) { $parts.Add([string]($script:ui.countError -f [int]$s.error)) }
+        if ([int]$s.running -gt 0) { $parts.Add([string]($script:ui.countRunning -f [int]$s.running)) }
+        if ([int]$s.idle -gt 0) { $parts.Add([string]($script:ui.countIdle -f [int]$s.idle)) }
+    }
+    if ($parts.Count -eq 0) { return [string]$script:ui.noSessions }
+    return ($parts -join [string]$script:ui.countSeparator)
+}
+
+function Update-BubbleContent {
+    $s = $script:snapshot
+    $cfg = $script:toneCfg
+    if ($null -eq $cfg) { return }
+    $titleText = ''
+    if ($null -ne $s -and $null -ne $s.detail) { $titleText = [string]$s.detail }
+    if ([string]::IsNullOrEmpty($titleText)) { $titleText = $script:tone }
+    $script:bubbleTitle.Text = $titleText
+    $script:bubbleTitle.Foreground = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.ColorConverter]::ConvertFromString($cfg.title))
+    $script:bubbleDot.Fill = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.ColorConverter]::ConvertFromString($cfg.dot))
+    $script:bubbleCounts.Text = Get-CountsText
+    $text = Get-ActivityText
+    $script:lastActivityText = $text
+    $script:bubbleActivity.Text = $text
+}
+
+function Update-ActivityText {
+    if (-not $script:bubbleOpen) { return }
+    $text = Get-ActivityText
+    if ($text -ne $script:lastActivityText) {
+        $script:lastActivityText = $text
+        $script:bubbleActivity.Text = $text
+    }
+}
+
+function Show-Bubble {
+    if (-not $script:showBubble) { return }
+    if ($null -eq $script:snapshot) { return }
+    if ($null -eq $script:toneCfg) { return }
+    $script:bubbleOpen = $true
+    $script:bubble.Visibility = 'Visible'
+    Update-BubbleContent
+
+    $bw = $script:bubbleWidth
+    $script:bubble.Measure((New-Object System.Windows.Size($bw, [double]::PositiveInfinity)))
+    $bh = [Math]::Ceiling($script:bubble.DesiredSize.Height)
+    if ($bh -lt 60) { $bh = 90.0 }
+
+    $vs = Get-VirtualScreen
+    $ballLeftScreen = $script:baseLeft + $script:margin
+    $ballTopScreen = $script:baseTop + $script:margin
+    $ballCenterX = $ballLeftScreen + $script:ballHostSize / 2.0
+    $ballCenterY = $ballTopScreen + $script:ballHostSize / 2.0
+
+    $placeRight = $ballCenterX -lt ($vs.left + $vs.width / 2.0)
+    $newW = $script:W + $script:gap + $bw
+    if ($placeRight) { $desiredLeft = $script:baseLeft } else { $desiredLeft = $script:baseLeft - ($script:gap + $bw) }
+    $newLeft = [Math]::Max($vs.left, [Math]::Min($desiredLeft, $vs.left + $vs.width - $newW))
+
+    $newH = [Math]::Max($script:W, $bh + 2 * $script:margin)
+    $desiredTop = $ballCenterY - $newH / 2.0
+    $newTop = [Math]::Max($vs.top, [Math]::Min($desiredTop, $vs.top + $vs.height - $newH))
+
+    $localBallLeft = $ballLeftScreen - $newLeft
+    $localBallTop = $ballTopScreen - $newTop
+
+    $localBubbleLeft = 0.0
+    if ($placeRight) { $localBubbleLeft = $localBallLeft + $script:ballHostSize + $script:gap }
+    else { $localBubbleLeft = $localBallLeft - $script:gap - $bw }
+    if ($localBubbleLeft -lt 4) { $localBubbleLeft = 4 }
+    if ($localBubbleLeft + $bw -gt $newW - 4) { $localBubbleLeft = $newW - $bw - 4 }
+
+    $localBubbleTop = $localBallTop + $script:ballHostSize / 2.0 - $bh / 2.0
+    if ($localBubbleTop -lt 4) { $localBubbleTop = 4 }
+    if ($localBubbleTop + $bh -gt $newH - 4) { $localBubbleTop = $newH - $bh - 4 }
+
+    $geo = @{
+        w = [Math]::Round($newW, 2); h = [Math]::Round($newH, 2);
+        l = [Math]::Round($newLeft, 2); t = [Math]::Round($newTop, 2);
+        bx = [Math]::Round($localBallLeft, 2); by = [Math]::Round($localBallTop, 2);
+        bubx = [Math]::Round($localBubbleLeft, 2); buby = [Math]::Round($localBubbleTop, 2)
+    }
+    $cur = $script:geo
+    $changed = $true
+    if ($null -ne $cur) {
+        $changed = ($cur.w -ne $geo.w) -or ($cur.h -ne $geo.h) -or ($cur.l -ne $geo.l) -or ($cur.t -ne $geo.t) -or
+                   ($cur.bx -ne $geo.bx) -or ($cur.by -ne $geo.by) -or ($cur.bubx -ne $geo.bubx) -or ($cur.buby -ne $geo.buby)
+    }
+    if ($changed) {
+        $script:geo = $geo
+        $script:window.Width = $newW
+        $script:window.Height = $newH
+        $script:window.Left = $newLeft
+        $script:window.Top = $newTop
+        [System.Windows.Controls.Canvas]::SetLeft($script:ballHost, $localBallLeft)
+        [System.Windows.Controls.Canvas]::SetTop($script:ballHost, $localBallTop)
+        [System.Windows.Controls.Canvas]::SetLeft($script:bubble, $localBubbleLeft)
+        [System.Windows.Controls.Canvas]::SetTop($script:bubble, $localBubbleTop)
+    }
+}
+
+function Hide-Bubble {
+    if (-not $script:bubbleOpen) { return }
+    $script:bubbleOpen = $false
+    $script:geo = $null
+    $script:bubble.Visibility = 'Collapsed'
+    Set-CompactWindow
+}
+
+function Test-CursorOverBall {
+    if ($script:hwnd -eq [IntPtr]::Zero) { return $false }
+    return [DshBallNative]::CursorInWindow($script:hwnd)
+}
+
+function Reset-Position {
+    $d = Get-DefaultPosition
+    Set-CompactPosition $d.x $d.y
+    Save-Position
+}
+
+function Hide-ForSession {
+    try {
+        Write-Stdout '{"type":"hidden"}'
+    } catch { }
+    $script:window.Close()
+}
+
+# ---------------------------------------------------------------- protocol
+function Handle-Line([string]$line) {
+    if ([string]::IsNullOrWhiteSpace($line)) { return }
+    try {
+        $msg = $line | ConvertFrom-Json
+    } catch {
+        Write-Log "bad json line: $($_.Exception.Message)"
+        return
+    }
+    if ($null -eq $msg -or $null -eq $msg.type) { return }
+    switch ([string]$msg.type) {
+        'config' {
+            $script:pendingConfig = $msg
+            Apply-Config
+        }
+        'state' {
+            $script:snapshot = $msg
+            $tone = 'idle'
+            if ($null -ne $msg.tone) { $tone = [string]$msg.tone } elseif ($null -ne $msg.state) { $tone = [string]$msg.state }
+            if ($tone -ne $script:tone) { Set-Tone $tone }
+            if ($script:bubbleOpen) { Show-Bubble } else { }
+        }
+        'ping' {
+            Write-Stdout '{"type":"pong"}'
+        }
+        default { Write-Log "unknown message type: $($msg.type)" }
+    }
+}
+
+function Poll-Stdin {
+    try {
+        if ($null -ne $script:pendingRead) {
+            if ($script:pendingRead.IsCompleted) {
+                $line = $null
+                try { $line = $script:pendingRead.GetAwaiter().GetResult() } catch { $line = $null }
+                if ($null -eq $line) {
+                    Write-Log 'stdin closed, exiting'
+                    $script:window.Close()
+                    return
+                }
+                Handle-Line $line
+                $script:pendingRead = $script:reader.ReadLineAsync()
+            }
+        }
+        Update-ActivityText
+    } catch {
+        Write-Log "poll error: $($_.Exception.Message)"
+    }
+}
+
+# ---------------------------------------------------------------- interaction wiring
+$menu = New-Object System.Windows.Controls.ContextMenu
+$itemReset = New-Object System.Windows.Controls.MenuItem
+$itemReset.Header = [string]$script:ui.menuReset
+$itemReset.Add_Click({
+    try { Reset-Position } catch { Write-Log "reset menu: $($_.Exception.Message)" }
+})
+$itemHide = New-Object System.Windows.Controls.MenuItem
+$itemHide.Header = [string]$script:ui.menuHide
+$itemHide.Add_Click({
+    try { Hide-ForSession } catch { Write-Log "hide menu: $($_.Exception.Message)" }
+})
+[void]$menu.Items.Add($itemReset)
+[void]$menu.Items.Add($itemHide)
+$script:hitBall.ContextMenu = $menu
+
+function Set-Hover([double]$to) {
+    $dur = [TimeSpan]::FromMilliseconds(120)
+    foreach ($prop in @([System.Windows.Media.ScaleTransform]::ScaleXProperty, [System.Windows.Media.ScaleTransform]::ScaleYProperty)) {
+        $a = [System.Windows.Media.Animation.DoubleAnimation]::new($to, $dur)
+        $script:hoverScale.BeginAnimation($prop, $a)
+    }
+}
+
+$script:hitBall.Add_MouseEnter({
+    try {
+        if ($null -ne $script:hideTimer) { $script:hideTimer.Stop() }
+        Set-Hover ([double]$script:toneCfg.hover)
+        Show-Bubble
+    } catch { Write-Log "mouse enter: $($_.Exception.Message)" }
+})
+
+$script:hitBall.Add_MouseLeave({
+    try {
+        if ($null -ne $script:toneCfg) { Set-Hover 1.0 }
+        if ($null -ne $script:hideTimer) { $script:hideTimer.Start() }
+    } catch { Write-Log "mouse leave: $($_.Exception.Message)" }
+})
+
+$script:bubble.Add_MouseEnter({
+    try {
+        $script:pointerInBubble = $true
+        if ($null -ne $script:hideTimer) { $script:hideTimer.Stop() }
+    } catch { }
+})
+
+$script:bubble.Add_MouseLeave({
+    try {
+        $script:pointerInBubble = $false
+        if ($null -ne $script:hideTimer) { $script:hideTimer.Start() }
+    } catch { }
+})
+
+$script:hitBall.Add_MouseLeftButtonDown({
+    try {
+        if ($script:bubbleOpen) { Hide-Bubble }
+        if ($null -ne $script:hideTimer) { $script:hideTimer.Stop() }
+        $script:window.DragMove()
+        $p = Get-ClampedPosition $script:window.Left $script:window.Top
+        $script:baseLeft = $p.x
+        $script:baseTop = $p.y
+        $script:geo = $null
+        Set-CompactWindow
+        Save-Position
+        if ($script:showBubble -and (Test-CursorOverBall)) { Show-Bubble }
+    } catch { Write-Log "drag: $($_.Exception.Message)" }
+})
+
+$script:window.Add_SourceInitialized({
+    try {
+        $helper = New-Object System.Windows.Interop.WindowInteropHelper -ArgumentList $script:window
+        $hwnd = $helper.Handle
+        $script:hwnd = $hwnd
+        $ex = [DshBallNative]::GetWindowLong($hwnd, -20)
+        $ex = $ex -bor 0x80 -bor 0x08000000
+        [void][DshBallNative]::SetWindowLong($hwnd, -20, $ex)
+    } catch { Write-Log "source initialized: $($_.Exception.Message)" }
+})
+
+$script:window.Add_Loaded({
+    try {
+        $script:hasShown = $true
+        $script:hideTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:hideTimer.Interval = [TimeSpan]::FromMilliseconds(180)
+        $script:hideTimer.Add_Tick({
+            try {
+                $script:hideTimer.Stop()
+                if (-not $script:bubbleOpen) { return }
+                $overWindow = $false
+                if ($script:hwnd -ne [IntPtr]::Zero) { $overWindow = [DshBallNative]::CursorInWindow($script:hwnd) }
+                if (-not $overWindow) { Hide-Bubble }
+            } catch { }
+        })
+        $script:pollTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:pollTimer.Interval = [TimeSpan]::FromMilliseconds(40)
+        $script:pollTimer.Add_Tick({ Poll-Stdin })
+        $script:pollTimer.Start()
+
+        try {
+            $reader = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), [System.Text.Encoding]::UTF8, $false)
+            $script:reader = $reader
+            $script:pendingRead = $reader.ReadLineAsync()
+        } catch { Write-Log "stdin open failed: $($_.Exception.Message)" }
+
+        Write-Stdout '{"type":"ready"}'
+        Write-Log 'overlay ready'
+    } catch { Write-Log "loaded: $($_.Exception.Message)" }
+})
+
+$script:window.Add_Closed({
+    try {
+        if ($null -ne $script:pollTimer) { $script:pollTimer.Stop() }
+        if ($null -ne $script:hideTimer) { $script:hideTimer.Stop() }
+        Write-Log 'overlay closed'
+    } catch { }
+    try { [System.Windows.Threading.Dispatcher]::CurrentDispatcher.InvokeShutdown() } catch { }
+})
+
+# ---------------------------------------------------------------- start
+try {
+    Apply-Config
+    Set-Tone 'idle'
+    $app = New-Object System.Windows.Application
+    $app.ShutdownMode = [System.Windows.ShutdownMode]::OnMainWindowClose
+    $app.MainWindow = $script:window
+    $app.Run($script:window) | Out-Null
+} catch {
+    Write-Log "fatal: $($_.Exception.Message)"
+    exit 1
+} finally {
+    try { if ($null -ne $script:mutex) { $script:mutex.ReleaseMutex() } } catch { }
+    try { if ($null -ne $script:mutex) { $script:mutex.Dispose() } } catch { }
+}
+exit 0
