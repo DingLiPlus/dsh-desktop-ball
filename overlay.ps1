@@ -118,6 +118,7 @@ $script:pad = 12
 $script:margin = 16
 $script:gap = 6
 $script:bubbleWidth = 236
+$script:bubbleHeight = 110
 $script:ballHostSize = 0
 $script:W = 0
 $script:baseLeft = 0.0
@@ -127,13 +128,14 @@ $script:toneCfg = $null
 $script:snapshot = $null
 $script:bubbleOpen = $false
 $script:pendingRead = $null
-$script:pointerInBubble = $false
 $script:pollTimer = $null
 $script:hideTimer = $null
 $script:lastActivityText = ''
 $script:hasShown = $false
-$script:geo = $null
+$script:ballHover = $false
+$script:pointerOnBall = $false
 $script:hwnd = [IntPtr]::Zero
+$script:bubbleHwnd = [IntPtr]::Zero
 
 # ---------------------------------------------------------------- XAML
 $xaml = @'
@@ -174,6 +176,40 @@ $xaml = @'
       <GradientStop Color="#EB6E1320" Offset="0.66"/>
       <GradientStop Color="#D9410A14" Offset="0.85"/>
       <GradientStop Color="#9926050C" Offset="1"/>
+    </RadialGradientBrush>
+    <!-- Opaque variants: used while the pointer rests on the ball, so the
+         widget turns solid without changing the frosted resting appearance. -->
+    <RadialGradientBrush x:Key="BallBrushActiveSolid" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
+      <GradientStop Color="#FFEBFCFF" Offset="0"/>
+      <GradientStop Color="#FF9FE8FF" Offset="0.06"/>
+      <GradientStop Color="#FF4BB0FF" Offset="0.14"/>
+      <GradientStop Color="#FF2476F2" Offset="0.24"/>
+      <GradientStop Color="#FF144CB4" Offset="0.34"/>
+      <GradientStop Color="#FF0C3080" Offset="0.46"/>
+      <GradientStop Color="#FF0A255F" Offset="0.62"/>
+      <GradientStop Color="#FF071B45" Offset="0.80"/>
+      <GradientStop Color="#FF05122C" Offset="1"/>
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="BallBrushIdleSolid" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
+      <GradientStop Color="#FFECF5FD" Offset="0"/>
+      <GradientStop Color="#FFBED2E8" Offset="0.07"/>
+      <GradientStop Color="#FF85A0C4" Offset="0.18"/>
+      <GradientStop Color="#FF546F98" Offset="0.30"/>
+      <GradientStop Color="#FF36517A" Offset="0.42"/>
+      <GradientStop Color="#FF263D5C" Offset="0.56"/>
+      <GradientStop Color="#FF1A2D46" Offset="0.75"/>
+      <GradientStop Color="#FF101E33" Offset="1"/>
+    </RadialGradientBrush>
+    <RadialGradientBrush x:Key="BallBrushErrorSolid" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
+      <GradientStop Color="#FFFFF0EB" Offset="0"/>
+      <GradientStop Color="#FFFFD3CB" Offset="0.06"/>
+      <GradientStop Color="#FFFF9E9A" Offset="0.15"/>
+      <GradientStop Color="#FFF75B65" Offset="0.26"/>
+      <GradientStop Color="#FFCA2F3D" Offset="0.38"/>
+      <GradientStop Color="#FF941A2B" Offset="0.50"/>
+      <GradientStop Color="#FF6E1320" Offset="0.66"/>
+      <GradientStop Color="#FF410A14" Offset="0.85"/>
+      <GradientStop Color="#FF26050C" Offset="1"/>
     </RadialGradientBrush>
     <LinearGradientBrush x:Key="RimBrush" StartPoint="0.12,0.08" EndPoint="0.88,0.95">
       <GradientStop Color="#E6FFFFFF" Offset="0"/>
@@ -265,12 +301,31 @@ $xaml = @'
       </Path>
       <Ellipse x:Name="HitBall" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="Transparent" Cursor="SizeAll"/>
     </Grid>
-    <Border x:Name="Bubble" Visibility="Collapsed" Width="236" Background="#F8FFFFFF" BorderBrush="#2414233F"
-            BorderThickness="1" CornerRadius="12" Padding="13,10,13,11" SnapsToDevicePixels="True">
+  </Canvas>
+</Window>
+'@
+
+# The bubble lives in its own click-through, no-activate window. The ball
+# window therefore never moves or resizes when hover starts/ends, and bubble
+# updates cannot feed back into the ball's hit testing.
+$bubbleXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DSH Desktop Ball Bubble" Width="268" Height="142"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" ResizeMode="NoResize"
+        WindowStartupLocation="Manual" SizeToContent="Manual"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" Focusable="False" IsHitTestVisible="False">
+  <Canvas x:Name="BubbleRoot" Background="{x:Null}" IsHitTestVisible="False">
+    <!-- Fixed card size with vertically centered content: snapshots that add a
+         wrapped line cannot resize or reposition the bubble while it is shown. -->
+    <Border x:Name="Bubble" Width="236" Height="110" Canvas.Left="16" Canvas.Top="16"
+            Background="#FFFFFFFF" BorderBrush="#2414233F" BorderThickness="1" CornerRadius="12"
+            Padding="13,10,13,11" SnapsToDevicePixels="True" IsHitTestVisible="False">
       <Border.Effect>
         <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="2" Opacity="0.28"/>
       </Border.Effect>
-      <StackPanel>
+      <StackPanel VerticalAlignment="Center" IsHitTestVisible="False">
         <StackPanel Orientation="Horizontal">
           <Ellipse x:Name="BubbleDot" Width="8" Height="8" Margin="0,0,6,0" VerticalAlignment="Center"/>
           <TextBlock x:Name="BubbleTitle" FontSize="14" FontWeight="SemiBold" Foreground="#16233B"
@@ -291,6 +346,12 @@ try {
 } catch {
     Write-Log "xaml load failed: $($_.Exception.Message)"
     exit 5
+}
+try {
+    $script:bubbleWindow = [System.Windows.Markup.XamlReader]::Load([System.Xml.XmlReader]::Create([System.IO.StringReader]::new($bubbleXaml)))
+} catch {
+    Write-Log "bubble xaml load failed: $($_.Exception.Message)"
+    exit 6
 }
 $script:window = $window
 $script:root = $window.FindName('Root')
@@ -318,11 +379,11 @@ $script:hoverScale = $window.FindName('HoverScale')
 $script:breathScale = $window.FindName('BreathScale')
 $script:shake = $window.FindName('Shake')
 $script:ringRotate = $window.FindName('RingRotate')
-$script:bubble = $window.FindName('Bubble')
-$script:bubbleDot = $window.FindName('BubbleDot')
-$script:bubbleTitle = $window.FindName('BubbleTitle')
-$script:bubbleCounts = $window.FindName('BubbleCounts')
-$script:bubbleActivity = $window.FindName('BubbleActivity')
+$script:bubble = $script:bubbleWindow.FindName('Bubble')
+$script:bubbleDot = $script:bubbleWindow.FindName('BubbleDot')
+$script:bubbleTitle = $script:bubbleWindow.FindName('BubbleTitle')
+$script:bubbleCounts = $script:bubbleWindow.FindName('BubbleCounts')
+$script:bubbleActivity = $script:bubbleWindow.FindName('BubbleActivity')
 
 # ---------------------------------------------------------------- position helpers
 function Get-VirtualScreen {
@@ -401,7 +462,7 @@ function Apply-Config {
     $script:ball.Height = $sz
     $script:ballHost.Width = $script:ballHostSize
     $script:ballHost.Height = $script:ballHostSize
-    $script:ballHost.Opacity = $script:opacityValue
+    if ($script:ballHover) { $script:ballHost.Opacity = 1.0 } else { $script:ballHost.Opacity = $script:opacityValue }
     $ringSize = $sz + 10
     $script:ring.Width = $ringSize
     $script:ring.Height = $ringSize
@@ -443,7 +504,7 @@ function Apply-Config {
     }
     Set-CompactWindow
     if ($script:bubbleOpen) {
-        if (-not $script:showBubble) { Hide-Bubble } else { Show-Bubble }
+        if (-not $script:showBubble) { Hide-Bubble } else { Update-BubbleContent; Reposition-Bubble }
     }
 }
 
@@ -535,7 +596,12 @@ function Set-Tone([string]$tone) {
     $cfg = $script:tones[$tone]
     $script:toneCfg = $cfg
 
-    $brush = $script:window.FindResource($cfg.ball)
+    $brushKey = [string]$cfg.ball
+    if ($script:ballHover) {
+        $solidBrush = $script:window.FindResource($brushKey + 'Solid')
+        if ($null -ne $solidBrush) { $brushKey = $brushKey + 'Solid' }
+    }
+    $brush = $script:window.FindResource($brushKey)
     if ($null -ne $brush) { $script:ball.Fill = $brush }
     $script:ring.Stroke = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.ColorConverter]::ConvertFromString($cfg.ring))
     $script:ring.Opacity = [double]$cfg.ringOpacity
@@ -556,6 +622,24 @@ function Set-Tone([string]$tone) {
     Start-Breath ([double]$cfg.breathFrom) ([double]$cfg.breathTo) ([double]$cfg.breathSec)
     if ($cfg.shake) { Start-Shake } else { Stop-Shake }
     Write-Log "tone -> $tone"
+}
+
+function Set-BallHover([bool]$active) {
+    if ($script:ballHover -eq $active) { return }
+    $script:ballHover = $active
+    if ($active) {
+        if ($null -ne $script:toneCfg) {
+            $solidBrush = $script:window.FindResource(([string]$script:toneCfg.ball) + 'Solid')
+            if ($null -ne $solidBrush) { $script:ball.Fill = $solidBrush }
+        }
+        $script:ballHost.Opacity = 1.0
+    } else {
+        if ($null -ne $script:toneCfg) {
+            $frostedBrush = $script:window.FindResource([string]$script:toneCfg.ball)
+            if ($null -ne $frostedBrush) { $script:ball.Fill = $frostedBrush }
+        }
+        $script:ballHost.Opacity = $script:opacityValue
+    }
 }
 
 # ---------------------------------------------------------------- bubble
@@ -613,78 +697,62 @@ function Update-ActivityText {
     }
 }
 
+function Get-BubblePlacement {
+    $vs = Get-VirtualScreen
+    $ballLeft = $script:baseLeft + $script:margin
+    $ballTop = $script:baseTop + $script:margin
+    $ballCenterX = $ballLeft + $script:ballHostSize / 2.0
+    $ballCenterY = $ballTop + $script:ballHostSize / 2.0
+    $bw = $script:bubbleWidth
+    $bh = $script:bubbleHeight
+
+    $placeRight = $ballCenterX -lt ($vs.left + $vs.width / 2.0)
+    if ($placeRight) { $cardLeft = $ballLeft + $script:ballHostSize + $script:gap }
+    else { $cardLeft = $ballLeft - $script:gap - $bw }
+    $cardTop = $ballCenterY - $bh / 2.0
+
+    # Keep the visible card on the virtual desktop; the shadow margin may hang
+    # past the edge, just as it did when the card shared the ball window.
+    $minX = $vs.left + 4.0
+    $maxX = $vs.left + $vs.width - $bw - 4.0
+    if ($maxX -lt $minX) { $maxX = $minX }
+    if ($cardLeft -lt $minX) { $cardLeft = $minX } elseif ($cardLeft -gt $maxX) { $cardLeft = $maxX }
+    $minY = $vs.top + 4.0
+    $maxY = $vs.top + $vs.height - $bh - 4.0
+    if ($maxY -lt $minY) { $maxY = $minY }
+    if ($cardTop -lt $minY) { $cardTop = $minY } elseif ($cardTop -gt $maxY) { $cardTop = $maxY }
+
+    return @{ left = $cardLeft - $script:margin; top = $cardTop - $script:margin }
+}
+
+function Reposition-Bubble {
+    $p = Get-BubblePlacement
+    $script:bubbleWindow.Left = [double]$p.left
+    $script:bubbleWindow.Top = [double]$p.top
+}
+
 function Show-Bubble {
     if (-not $script:showBubble) { return }
     if ($null -eq $script:snapshot) { return }
     if ($null -eq $script:toneCfg) { return }
-    $script:bubbleOpen = $true
-    $script:bubble.Visibility = 'Visible'
     Update-BubbleContent
+    if ($script:bubbleOpen) { return }
 
-    $bw = $script:bubbleWidth
-    $script:bubble.Measure((New-Object System.Windows.Size($bw, [double]::PositiveInfinity)))
-    $bh = [Math]::Ceiling($script:bubble.DesiredSize.Height)
-    if ($bh -lt 60) { $bh = 90.0 }
-
-    $vs = Get-VirtualScreen
-    $ballLeftScreen = $script:baseLeft + $script:margin
-    $ballTopScreen = $script:baseTop + $script:margin
-    $ballCenterX = $ballLeftScreen + $script:ballHostSize / 2.0
-    $ballCenterY = $ballTopScreen + $script:ballHostSize / 2.0
-
-    $placeRight = $ballCenterX -lt ($vs.left + $vs.width / 2.0)
-    $newW = $script:W + $script:gap + $bw
-    if ($placeRight) { $desiredLeft = $script:baseLeft } else { $desiredLeft = $script:baseLeft - ($script:gap + $bw) }
-    $newLeft = [Math]::Max($vs.left, [Math]::Min($desiredLeft, $vs.left + $vs.width - $newW))
-
-    $newH = [Math]::Max($script:W, $bh + 2 * $script:margin)
-    $desiredTop = $ballCenterY - $newH / 2.0
-    $newTop = [Math]::Max($vs.top, [Math]::Min($desiredTop, $vs.top + $vs.height - $newH))
-
-    $localBallLeft = $ballLeftScreen - $newLeft
-    $localBallTop = $ballTopScreen - $newTop
-
-    $localBubbleLeft = 0.0
-    if ($placeRight) { $localBubbleLeft = $localBallLeft + $script:ballHostSize + $script:gap }
-    else { $localBubbleLeft = $localBallLeft - $script:gap - $bw }
-    if ($localBubbleLeft -lt 4) { $localBubbleLeft = 4 }
-    if ($localBubbleLeft + $bw -gt $newW - 4) { $localBubbleLeft = $newW - $bw - 4 }
-
-    $localBubbleTop = $localBallTop + $script:ballHostSize / 2.0 - $bh / 2.0
-    if ($localBubbleTop -lt 4) { $localBubbleTop = 4 }
-    if ($localBubbleTop + $bh -gt $newH - 4) { $localBubbleTop = $newH - $bh - 4 }
-
-    $geo = @{
-        w = [Math]::Round($newW, 2); h = [Math]::Round($newH, 2);
-        l = [Math]::Round($newLeft, 2); t = [Math]::Round($newTop, 2);
-        bx = [Math]::Round($localBallLeft, 2); by = [Math]::Round($localBallTop, 2);
-        bubx = [Math]::Round($localBubbleLeft, 2); buby = [Math]::Round($localBubbleTop, 2)
-    }
-    $cur = $script:geo
-    $changed = $true
-    if ($null -ne $cur) {
-        $changed = ($cur.w -ne $geo.w) -or ($cur.h -ne $geo.h) -or ($cur.l -ne $geo.l) -or ($cur.t -ne $geo.t) -or
-                   ($cur.bx -ne $geo.bx) -or ($cur.by -ne $geo.by) -or ($cur.bubx -ne $geo.bubx) -or ($cur.buby -ne $geo.buby)
-    }
-    if ($changed) {
-        $script:geo = $geo
-        $script:window.Width = $newW
-        $script:window.Height = $newH
-        $script:window.Left = $newLeft
-        $script:window.Top = $newTop
-        [System.Windows.Controls.Canvas]::SetLeft($script:ballHost, $localBallLeft)
-        [System.Windows.Controls.Canvas]::SetTop($script:ballHost, $localBallTop)
-        [System.Windows.Controls.Canvas]::SetLeft($script:bubble, $localBubbleLeft)
-        [System.Windows.Controls.Canvas]::SetTop($script:bubble, $localBubbleTop)
-    }
+    # Place the hidden window before its first Show, so the bubble appears once
+    # at its final position without any intermediate size or position frames.
+    Reposition-Bubble
+    $script:bubbleOpen = $true
+    $script:bubbleWindow.Show()
+    Write-Log ("bubble shown at {0},{1}" -f $script:bubbleWindow.Left, $script:bubbleWindow.Top)
 }
 
 function Hide-Bubble {
     if (-not $script:bubbleOpen) { return }
+    if ($null -ne $script:hideTimer) { $script:hideTimer.Stop() }
     $script:bubbleOpen = $false
-    $script:geo = $null
-    $script:bubble.Visibility = 'Collapsed'
-    Set-CompactWindow
+    $script:bubbleWindow.Hide()
+    if (-not $script:pointerOnBall) { Set-BallHover $false }
+    Write-Log 'bubble hidden'
 }
 
 function Test-CursorOverBall {
@@ -725,7 +793,7 @@ function Handle-Line([string]$line) {
             $tone = 'idle'
             if ($null -ne $msg.tone) { $tone = [string]$msg.tone } elseif ($null -ne $msg.state) { $tone = [string]$msg.state }
             if ($tone -ne $script:tone) { Set-Tone $tone }
-            if ($script:bubbleOpen) { Show-Bubble } else { }
+            if ($script:bubbleOpen) { Update-BubbleContent }
         }
         'ping' {
             Write-Stdout '{"type":"pong"}'
@@ -782,7 +850,10 @@ function Set-Hover([double]$to) {
 $script:hitBall.Add_MouseEnter({
     try {
         if ($null -ne $script:hideTimer) { $script:hideTimer.Stop() }
+        $script:pointerOnBall = $true
         Set-Hover ([double]$script:toneCfg.hover)
+        Set-BallHover $true
+        Write-Log 'hover enter'
         Show-Bubble
     } catch { Write-Log "mouse enter: $($_.Exception.Message)" }
 })
@@ -790,22 +861,11 @@ $script:hitBall.Add_MouseEnter({
 $script:hitBall.Add_MouseLeave({
     try {
         if ($null -ne $script:toneCfg) { Set-Hover 1.0 }
+        $script:pointerOnBall = $false
+        if (-not $script:bubbleOpen) { Set-BallHover $false }
+        Write-Log 'hover leave'
         if ($null -ne $script:hideTimer) { $script:hideTimer.Start() }
     } catch { Write-Log "mouse leave: $($_.Exception.Message)" }
-})
-
-$script:bubble.Add_MouseEnter({
-    try {
-        $script:pointerInBubble = $true
-        if ($null -ne $script:hideTimer) { $script:hideTimer.Stop() }
-    } catch { }
-})
-
-$script:bubble.Add_MouseLeave({
-    try {
-        $script:pointerInBubble = $false
-        if ($null -ne $script:hideTimer) { $script:hideTimer.Start() }
-    } catch { }
 })
 
 $script:hitBall.Add_MouseLeftButtonDown({
@@ -816,10 +876,12 @@ $script:hitBall.Add_MouseLeftButtonDown({
         $p = Get-ClampedPosition $script:window.Left $script:window.Top
         $script:baseLeft = $p.x
         $script:baseTop = $p.y
-        $script:geo = $null
         Set-CompactWindow
         Save-Position
-        if ($script:showBubble -and (Test-CursorOverBall)) { Show-Bubble }
+        $over = Test-CursorOverBall
+        $script:pointerOnBall = $over
+        Set-BallHover $over
+        if ($script:showBubble -and $over) { Show-Bubble }
     } catch { Write-Log "drag: $($_.Exception.Message)" }
 })
 
@@ -834,6 +896,20 @@ $script:window.Add_SourceInitialized({
     } catch { Write-Log "source initialized: $($_.Exception.Message)" }
 })
 
+$script:bubbleWindow.Add_SourceInitialized({
+    try {
+        $helper = New-Object System.Windows.Interop.WindowInteropHelper -ArgumentList $script:bubbleWindow
+        $bhwnd = $helper.Handle
+        $script:bubbleHwnd = $bhwnd
+        Write-Log 'bubble source initialized'
+        $ex = [DshBallNative]::GetWindowLong($bhwnd, -20)
+        # Tool window + never activate + fully click-through: the card is
+        # informative only and must not swallow desktop clicks.
+        $ex = $ex -bor 0x80 -bor 0x08000000 -bor 0x20
+        [void][DshBallNative]::SetWindowLong($bhwnd, -20, $ex)
+    } catch { Write-Log "bubble source initialized: $($_.Exception.Message)" }
+})
+
 $script:window.Add_Loaded({
     try {
         $script:hasShown = $true
@@ -841,12 +917,16 @@ $script:window.Add_Loaded({
         $script:hideTimer.Interval = [TimeSpan]::FromMilliseconds(180)
         $script:hideTimer.Add_Tick({
             try {
-                $script:hideTimer.Stop()
-                if (-not $script:bubbleOpen) { return }
+                if (-not $script:bubbleOpen) { $script:hideTimer.Stop(); return }
                 $overWindow = $false
                 if ($script:hwnd -ne [IntPtr]::Zero) { $overWindow = [DshBallNative]::CursorInWindow($script:hwnd) }
+                if (-not $overWindow -and $script:bubbleOpen -and $script:bubbleHwnd -ne [IntPtr]::Zero) {
+                    $overWindow = [DshBallNative]::CursorInWindow($script:bubbleHwnd)
+                }
+                # Keep polling while the pointer rests on the bubble: that
+                # window is click-through, so it sends no mouse-leave event.
                 if (-not $overWindow) { Hide-Bubble }
-            } catch { }
+            } catch { Write-Log "hide timer: $($_.Exception.Message)" }
         })
         $script:pollTimer = New-Object System.Windows.Threading.DispatcherTimer
         $script:pollTimer.Interval = [TimeSpan]::FromMilliseconds(40)
@@ -868,6 +948,7 @@ $script:window.Add_Closed({
     try {
         if ($null -ne $script:pollTimer) { $script:pollTimer.Stop() }
         if ($null -ne $script:hideTimer) { $script:hideTimer.Stop() }
+        if ($script:bubbleOpen) { $script:bubbleWindow.Hide() }
         Write-Log 'overlay closed'
     } catch { }
     try { [System.Windows.Threading.Dispatcher]::CurrentDispatcher.InvokeShutdown() } catch { }
