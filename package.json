@@ -6,15 +6,18 @@
   "type": "module",
   "exports": {
     ".": "./host.js",
+    "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
   "files": [
     "host.js",
+    "client.js",
     "status.js",
     "overlay.ps1",
     "cordis.patch.yml",
     "locale/*.json",
+    "ui/zh.json",
     "docs",
     "icon.svg",
     "README.md"
@@ -28,6 +31,15 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
     }
   }
 }

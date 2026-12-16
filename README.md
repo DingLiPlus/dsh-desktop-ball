@@ -45,7 +45,15 @@ DSH Host 进程
 
 ## 配置
 
-在 profile patch 里覆盖 `dsh-desktop-ball` 行的 `config`（Host 侧会做归一化，缺省字段使用默认值）：
+在 **插件 → 已安装 → DSH 桌面悬浮球 → 配置**（行详情页）里可视化调整，保存后立即应用到桌面悬浮球，无需重载插件：
+
+| 字段 | 控件 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| 悬浮球直径 `size` | 滑杆 48–96（步进 1） | 64 DIP | 球体大小 |
+| 不透明度 `opacity` | 滑杆 30%–100%（步进 5%） | 100% | 球体不透明度 |
+| 悬停气泡 `showBubble` | 开关 | 开 | 关闭后仍可拖动和右键菜单 |
+
+这些字段是 volatile 配置：Host 导出 schemastery 兼容的 `Config`，三个字段均带 `volatile: true`；在详情页保存时，Host 收到 `loader/volatile-update` 后把新的 `{size, opacity, showBubble}` 推给正在运行的悬浮窗，不重启插件也不丢状态。同一组字段也可通过 YAML 写法配置：
 
 ```yaml
 - id: dsh-desktop-ball
@@ -68,8 +76,9 @@ DSH Host 进程
 ```
 host.js                   Host 插件入口（inject: ['agents']）
 status.js                 纯函数聚合状态机
-overlay.ps1               悬浮窗（ASCII 脚本；UTF-8 中文文案在 locale/ui.zh.json）
-locale/ui.zh.json         悬浮窗本地化文案
+overlay.ps1               悬浮窗（ASCII 脚本；UTF-8 中文文案在 ui/zh.json）
+ui/zh.json                悬浮窗本地化文案（不放在 locale/ 下：那里只允许以语言 id 命名的插件元数据文件）
+client.js                 插件详情页的配置表单（注册 plugins.row.config 插槽，纯 JS + React.createElement）
 locale/zh.json, en.json   插件管理展示元数据（meta.title/description/detail）
 icon.svg                  插件图标
 docs/DETAIL.md, DETAIL.zh.md, preview.svg  插件详情图（无文字矢量插图）
@@ -83,6 +92,9 @@ tools/drive.mjs, shot.ps1, mouse.ps1  手动驱动/截图/输入辅助脚本（�
 - `node --test test/status.test.mjs`：11 个用例，覆盖全局优先级、多会话计数、工具/等待环绕配对与异常清理、错误滞留与清除、子代理归属、活动时间、隐私（快照不含会话标识/消息/工具名）、非法输入。
 - 手动驱动 `overlay.ps1`（`tools/drive.mjs` + 物理坐标截图）：五态视觉、气泡内容与位置、悬停进出、拖动保存、重置位置、本次运行隐藏、退出清理，均已截图核对。
 - 真实 DSH 0.3.0-rc.2 Desktop：安装后 Host 挂载、悬浮窗 ready；本会话真实“思考中 / 执行工具 / 空闲”状态实时切换；拖动后位置写入并由重载恢复；禁用插件悬浮窗立即退出；右键“本次运行中隐藏”后 Host 不再重启；重新启用恢复显示。
+- 插件页元数据（2026-12-16 修复）：`locale/` 只保留语言文件 `en.json`、`zh.json`，悬浮窗文案迁到 `ui/zh.json`；插件列表与详情页确认标题、描述、图标和预览图正常加载，不再报 locale 文件名错误。
+- 详情页可视化配置（2026-12-16 实测）：行配置页展示直径 / 不透明度 / 悬停气泡三个控件；改为 81 DIP / 80% / 关气泡并保存后，`host.log` 记录 `config live update size=81 opacity=0.8 showBubble=false`，profile patch 写入对应 override，悬浮球即时变为 171×171 物理像素且悬停不再弹气泡；恢复 64 / 100% / 开后保存，悬浮球回到 150×150、气泡恢复、默认值 override 自动移除。全过程中 Host 未重挂载（无 plugin mounted/dispose）。
+- 修复记录：Config 子节点缺少 `toJSON()` 导致设置服务 `schema.toJSON is not a function`，已为每个描述符节点补齐 `toJSON()`；新增 Client 半边 `client.js` 注册 `plugins.row.config` 插槽并在组件内用离线浏览器（Chrome + React 18 UMD）验证了编辑、保存 ops/revision、失败、只读、加载/不可用等状态。
 - 未在真实会话中制造“等待审批/提问”与“模型报错”来人工确认；这两种状态由驱动脚本截图 + 单测覆盖。
 - 仅在当前 Windows 11（2560×1600，125% 缩放，单显示器）上验证；多显示器混合 DPI 未实测（位置夹取按 WPF 虚拟屏坐标实现）。
 
@@ -91,4 +103,4 @@ tools/drive.mjs, shot.ps1, mouse.ps1  手动驱动/截图/输入辅助脚本（�
 - 仅 Windows（依赖系统自带的 Windows PowerShell 5.1 + WPF）；其他平台插件会记录警告并保持静默。
 - 只统计顶层会话；子代理/workflow 的运行归入父会话，不单独计数。
 - “出错”态保持到该会话下一次运行开始（或 DSH 重启），不会自动定时消失。
-- 悬停气泡与菜单的中文文案当前固定为 `locale/ui.zh.json`；Host 快照里的状态词也是中文（本机自用范围）。
+- 悬停气泡与菜单的中文文案当前固定为 `ui/zh.json`；Host 快照里的状态词也是中文（本机自用范围）。

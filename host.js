@@ -40,14 +40,109 @@ function clamp(value, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
+/** Volatile fields arrive as Cordis config references (`{ get() }`); plain values pass through. */
+function readConfigValue(value) {
+  if (value !== null && typeof value === 'object' && typeof value.get === 'function') {
+    try { return value.get(); } catch { return undefined; }
+  }
+  return value;
+}
+
 function normalizeConfig(raw) {
   const cfg = raw !== null && typeof raw === 'object' ? raw : {};
+  const showBubble = readConfigValue(cfg.showBubble);
   return {
-    size: clamp(cfg.size, 48, 96, 64),
-    opacity: clamp(cfg.opacity, 0.3, 1, 1),
-    showBubble: cfg.showBubble === undefined ? true : Boolean(cfg.showBubble),
+    size: clamp(readConfigValue(cfg.size), 48, 96, 64),
+    opacity: clamp(readConfigValue(cfg.opacity), 0.3, 1, 1),
+    showBubble: showBubble === undefined ? true : Boolean(showBubble),
   };
 }
+
+// Cordis identifies volatile fields through the shared cosmokit reference
+// protocol. We implement the tiny protocol locally instead of depending on the
+// private @deepseek-ai/cosmokit package, so the bundle stays dependency-free.
+const VOLATILE_WRITE = Symbol.for('cosmokit.volatile.write');
+
+function makeVolatile(value) {
+  let current = value;
+  return Object.freeze({
+    get: () => current,
+    [VOLATILE_WRITE]: (next) => { current = next; },
+  });
+}
+
+const CONFIG_META = Object.freeze({
+  description: 'DSH 桌面悬浮球：调整悬浮球直径、不透明度与悬停气泡。',
+});
+
+// Schemastery JSON descriptor. Every node (root and children) carries toJSON():
+// dsh-settings' `volatileForm()` rebuilds each volatile child with
+// `new Schema(child.toJSON())`; a child without toJSON makes `describe()` throw
+// and breaks the Plugins/Settings configuration mirror.
+function descriptor(field) {
+  return {
+    type: field.type,
+    meta: { ...field.meta },
+    ...(field.dict
+      ? { dict: Object.fromEntries(Object.entries(field.dict).map(([key, child]) => [key, descriptor(child)])) }
+      : {}),
+    ...(field.inner ? { inner: descriptor(field.inner) } : {}),
+    toJSON() {
+      return JSON.parse(JSON.stringify({ ...this, toJSON: undefined }));
+    },
+  };
+}
+
+// All three fields are volatile, so the Host applies edits through
+// `loader/volatile-update` without remounting the plugin.
+const CONFIG_DICT = {
+  size: descriptor({
+    type: 'number',
+    meta: {
+      volatile: true, default: 64, min: 48, max: 96, step: 1,
+      description: '悬浮球直径（DIP），范围 48–96，默认 64。',
+    },
+  }),
+  opacity: descriptor({
+    type: 'number',
+    meta: {
+      volatile: true, default: 1, min: 0.3, max: 1, step: 0.05,
+      description: '球体不透明度，范围 0.3–1，默认 1。',
+    },
+  }),
+  showBubble: descriptor({
+    type: 'boolean',
+    meta: {
+      volatile: true, default: true,
+      description: '鼠标悬停在球上时是否显示状态气泡，默认开启。',
+    },
+  }),
+};
+
+export const Config = descriptor({
+  type: 'object',
+  meta: { ...CONFIG_META },
+  dict: CONFIG_DICT,
+});
+
+Config['~standard'] = {
+  version: 1,
+  vendor: 'schemastery',
+  validate(value) {
+    try {
+      const plain = normalizeConfig(value);
+      return {
+        value: {
+          size: makeVolatile(plain.size),
+          opacity: makeVolatile(plain.opacity),
+          showBubble: makeVolatile(plain.showBubble),
+        },
+      };
+    } catch (error) {
+      return { issues: [{ message: error instanceof Error ? error.message : String(error) }] };
+    }
+  },
+};
 
 function headerOf(agent) {
   return agent && agent.session && agent.session.header ? agent.session.header : undefined;
@@ -70,7 +165,8 @@ function waitingSessionId(agent) {
 }
 
 export function apply(ctx, rawConfig) {
-  const config = normalizeConfig(rawConfig);
+  const rawLive = rawConfig !== null && typeof rawConfig === 'object' ? rawConfig : {};
+  let live = normalizeConfig(rawLive);
   if (process.platform !== 'win32') {
     ctx.logger?.warn?.('[dsh-desktop-ball] 仅支持 Windows 桌面，已跳过悬浮窗。');
     return;
@@ -102,7 +198,7 @@ export function apply(ctx, rawConfig) {
   }
 
   function configLine() {
-    return JSON.stringify({ type: 'config', ...config }) + '\n';
+    return JSON.stringify({ type: 'config', ...live }) + '\n';
   }
 
   function startOverlay() {
@@ -321,6 +417,20 @@ export function apply(ctx, rawConfig) {
     agg.endTurn(id);
     publish();
   }), { global: true });
+
+  // Volatile config edits from the Plugins-page form update the running overlay
+  // in place: no remount and no lost status snapshot.
+  ctx.on('loader/volatile-update', () => {
+    try {
+      const next = normalizeConfig(rawLive);
+      if (next.size === live.size && next.opacity === live.opacity && next.showBubble === live.showBubble) return;
+      live = next;
+      hostLog(`config live update size=${live.size} opacity=${live.opacity} showBubble=${live.showBubble}`);
+      sendLine(child, configLine());
+    } catch (error) {
+      hostLog(`config live update failed: ${error?.message ?? error}`);
+    }
+  });
 
   // ------------------------------------------------------------ lifecycle
   ctx.effect(() => {

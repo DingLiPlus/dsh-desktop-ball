@@ -46,7 +46,7 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $StateDir = Join-Path $env:USERPROFILE '.dsh\desktop-ball'
 $StateFile = Join-Path $StateDir 'state.json'
 $LogFile = Join-Path $StateDir 'overlay.log'
-$UiFile = Join-Path $ScriptDir 'locale\ui.zh.json'
+$UiFile = Join-Path $ScriptDir 'ui\zh.json'
 
 if (-not (Test-Path -LiteralPath $StateDir)) {
     New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
@@ -353,7 +353,9 @@ function Apply-Config {
         $script:baseTop = $p.y
     }
     Set-CompactWindow
-    if ($script:bubbleOpen) { Show-Bubble }
+    if ($script:bubbleOpen) {
+        if (-not $script:showBubble) { Hide-Bubble } else { Show-Bubble }
+    }
 }
 
 $script:pendingConfig = [pscustomobject]@{ size = 64; opacity = 1; showBubble = $true }
