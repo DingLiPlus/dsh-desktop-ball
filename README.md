@@ -18,6 +18,7 @@
 ## 交互
 
 - 鼠标悬停在球上：弹出淡色气泡（状态、计数明细、最近活动时间）。
+- 球心标志：中央浅色圆形徽章内显示蓝色 DeepSeek 鲸鱼 logo（`#4D6BFE`）。图形取自 DSH 自带的 DeepSeek 鲸鱼矢量路径（`logo.svg`），由 WPF 以矢量 `Path` 绘制并随球径等比缩放；状态仍由球体底色、弧环与光晕表达。
 - 左键按住球拖动：松手即保存位置；下次启动或插件重载后回到原位。若保存位置超出当前虚拟屏，会夹回（主屏右下角兜底）。
 - 右键菜单：
   - **重置位置**：回到主屏右下角并保存。
@@ -49,8 +50,8 @@ DSH Host 进程
 
 | 字段 | 控件 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| 悬浮球直径 `size` | 滑杆 48–96（步进 1） | 64 DIP | 球体大小 |
-| 不透明度 `opacity` | 滑杆 30%–100%（步进 5%） | 100% | 球体不透明度 |
+| 悬浮球直径 `size` | 滑杆 48–96（步进 1） | 50 DIP | 球体大小 |
+| 不透明度 `opacity` | 滑杆 30%–100%（步进 5%） | 60% | 球体不透明度 |
 | 悬停气泡 `showBubble` | 开关 | 开 | 关闭后仍可拖动和右键菜单 |
 
 这些字段是 volatile 配置：Host 导出 schemastery 兼容的 `Config`，三个字段均带 `volatile: true`；在详情页保存时，Host 收到 `loader/volatile-update` 后把新的 `{size, opacity, showBubble}` 推给正在运行的悬浮窗，不重启插件也不丢状态。同一组字段也可通过 YAML 写法配置：
@@ -58,8 +59,8 @@ DSH Host 进程
 ```yaml
 - id: dsh-desktop-ball
   config:
-    size: 64          # 球径 48–96 DIP
-    opacity: 1        # 球体不透明度 0.3–1
+    size: 50          # 球径 48–96 DIP，默认 50
+    opacity: 0.6      # 球体不透明度 0.3–1，默认 0.6（60%）
     showBubble: true  # 是否启用悬停气泡
 ```
 
@@ -78,6 +79,7 @@ host.js                   Host 插件入口（inject: ['agents']）
 status.js                 纯函数聚合状态机
 overlay.ps1               悬浮窗（ASCII 脚本；UTF-8 中文文案在 ui/zh.json）
 ui/zh.json                悬浮窗本地化文案（不放在 locale/ 下：那里只允许以语言 id 命名的插件元数据文件）
+logo.svg                  球心蓝色 DeepSeek 鲸鱼矢量路径（viewBox 50×50，fill #4D6BFE）
 client.js                 插件详情页的配置表单（注册 plugins.row.config 插槽，纯 JS + React.createElement）
 locale/zh.json, en.json   插件管理展示元数据（meta.title/description/detail）
 icon.svg                  插件图标
@@ -95,6 +97,7 @@ tools/drive.mjs, shot.ps1, mouse.ps1  手动驱动/截图/输入辅助脚本（�
 - 插件页元数据（2026-12-16 修复）：`locale/` 只保留语言文件 `en.json`、`zh.json`，悬浮窗文案迁到 `ui/zh.json`；插件列表与详情页确认标题、描述、图标和预览图正常加载，不再报 locale 文件名错误。
 - 详情页可视化配置（2026-12-16 实测）：行配置页展示直径 / 不透明度 / 悬停气泡三个控件；改为 81 DIP / 80% / 关气泡并保存后，`host.log` 记录 `config live update size=81 opacity=0.8 showBubble=false`，profile patch 写入对应 override，悬浮球即时变为 171×171 物理像素且悬停不再弹气泡；恢复 64 / 100% / 开后保存，悬浮球回到 150×150、气泡恢复、默认值 override 自动移除。全过程中 Host 未重挂载（无 plugin mounted/dispose）。
 - 修复记录：Config 子节点缺少 `toJSON()` 导致设置服务 `schema.toJSON is not a function`，已为每个描述符节点补齐 `toJSON()`；新增 Client 半边 `client.js` 注册 `plugins.row.config` 插槽并在组件内用离线浏览器（Chrome + React 18 UMD）验证了编辑、保存 ops/revision、失败、只读、加载/不可用等状态。
+- 2026-12-16 外观调整：默认直径改为 50 DIP、默认不透明度改为 60%，球心改为浅色圆形徽章 + 蓝色 DeepSeek 鲸鱼 logo。重载插件后实测悬浮窗物理尺寸 133×133（50 DIP + 留白，125% 缩放）、球体 60% 不透明度、鲸鱼标志居中清晰；配置页与 `Config` 默认值同步为 50 / 0.6。
 - 未在真实会话中制造“等待审批/提问”与“模型报错”来人工确认；这两种状态由驱动脚本截图 + 单测覆盖。
 - 仅在当前 Windows 11（2560×1600，125% 缩放，单显示器）上验证；多显示器混合 DPI 未实测（位置夹取按 WPF 虚拟屏坐标实现）。
 

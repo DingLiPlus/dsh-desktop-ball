@@ -52,8 +52,8 @@ function normalizeConfig(raw) {
   const cfg = raw !== null && typeof raw === 'object' ? raw : {};
   const showBubble = readConfigValue(cfg.showBubble);
   return {
-    size: clamp(readConfigValue(cfg.size), 48, 96, 64),
-    opacity: clamp(readConfigValue(cfg.opacity), 0.3, 1, 1),
+    size: clamp(readConfigValue(cfg.size), 48, 96, 50),
+    opacity: clamp(readConfigValue(cfg.opacity), 0.3, 1, 0.6),
     showBubble: showBubble === undefined ? true : Boolean(showBubble),
   };
 }
@@ -99,15 +99,15 @@ const CONFIG_DICT = {
   size: descriptor({
     type: 'number',
     meta: {
-      volatile: true, default: 64, min: 48, max: 96, step: 1,
-      description: '悬浮球直径（DIP），范围 48–96，默认 64。',
+      volatile: true, default: 50, min: 48, max: 96, step: 1,
+      description: '悬浮球直径（DIP），范围 48–96，默认 50。',
     },
   }),
   opacity: descriptor({
     type: 'number',
     meta: {
-      volatile: true, default: 1, min: 0.3, max: 1, step: 0.05,
-      description: '球体不透明度，范围 0.3–1，默认 1。',
+      volatile: true, default: 0.6, min: 0.3, max: 1, step: 0.05,
+      description: '球体不透明度，范围 0.3–1，默认 0.6（60%）。',
     },
   }),
   showBubble: descriptor({

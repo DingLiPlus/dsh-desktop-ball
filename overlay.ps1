@@ -111,8 +111,8 @@ try {
     $script:saved = $null
 }
 
-$script:size = 64
-$script:opacityValue = 1.0
+$script:size = 50
+$script:opacityValue = 0.6
 $script:showBubble = $true
 $script:pad = 12
 $script:margin = 16
@@ -165,6 +165,11 @@ $xaml = @'
       <GradientStop Color="#B8FFFFFF" Offset="0"/>
       <GradientStop Color="#00FFFFFF" Offset="1"/>
     </RadialGradientBrush>
+    <RadialGradientBrush x:Key="BadgeBrush" GradientOrigin="0.40,0.34" Center="0.5,0.5" RadiusX="0.62" RadiusY="0.62">
+      <GradientStop Color="#FFFFFF" Offset="0"/>
+      <GradientStop Color="#F4F9FF" Offset="0.62"/>
+      <GradientStop Color="#D9E9FF" Offset="1"/>
+    </RadialGradientBrush>
   </Window.Resources>
   <Canvas x:Name="Root" Background="{x:Null}">
     <Grid x:Name="BallHost" Background="{x:Null}">
@@ -187,7 +192,8 @@ $xaml = @'
         </Ellipse.RenderTransform>
       </Ellipse>
       <Ellipse x:Name="Shine" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{StaticResource ShineBrush}" IsHitTestVisible="False"/>
-      <Ellipse x:Name="Core" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#E6FFFFFF" IsHitTestVisible="False"/>
+      <Ellipse x:Name="Badge" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{StaticResource BadgeBrush}" Stroke="#B3FFFFFF" StrokeThickness="1" IsHitTestVisible="False"/>
+      <Path x:Name="Logo" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="#4D6BFE" Stretch="Uniform" IsHitTestVisible="False"/>
       <Ellipse x:Name="HitBall" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="Transparent" Cursor="SizeAll"/>
     </Grid>
     <Border x:Name="Bubble" Visibility="Collapsed" Width="236" Background="#F8FFFFFF" BorderBrush="#2414233F"
@@ -223,9 +229,22 @@ $script:ballHost = $window.FindName('BallHost')
 $script:ball = $window.FindName('Ball')
 $script:ring = $window.FindName('Ring')
 $script:shine = $window.FindName('Shine')
-$script:core = $window.FindName('Core')
+$script:badge = $window.FindName('Badge')
+$script:logo = $window.FindName('Logo')
 $script:hitBall = $window.FindName('HitBall')
 $script:ballShadow = $script:ball.Effect
+try {
+    $logoFile = Join-Path $ScriptDir 'logo.svg'
+    $logoText = [System.IO.File]::ReadAllText($logoFile, [System.Text.Encoding]::UTF8)
+    $logoMatch = [regex]::Match($logoText, 'd="([^"]+)"')
+    if ($logoMatch.Success) {
+        $script:logo.Data = [System.Windows.Media.Geometry]::Parse('F1 ' + $logoMatch.Groups[1].Value)
+    } else {
+        Write-Log 'logo.svg has no path data'
+    }
+} catch {
+    Write-Log "logo load failed: $($_.Exception.Message)"
+}
 $script:hoverScale = $window.FindName('HoverScale')
 $script:breathScale = $window.FindName('BreathScale')
 $script:shake = $window.FindName('Shake')
@@ -293,7 +312,7 @@ function Set-CompactPosition([double]$x, [double]$y) {
 
 # ---------------------------------------------------------------- layout / config
 function Apply-Config {
-    $sz = 64.0
+    $sz = 50.0
     if (Test-Number $script:pendingConfig.size) { $sz = [double]$script:pendingConfig.size }
     if ($sz -lt 48) { $sz = 48 }
     if ($sz -gt 96) { $sz = 96 }
@@ -322,8 +341,12 @@ function Apply-Config {
     $script:ring.StrokeThickness = [Math]::Max(2.0, $sz * 0.04)
     $script:hitBall.Width = $script:ballHostSize
     $script:hitBall.Height = $script:ballHostSize
-    $script:core.Width = $sz * 0.13
-    $script:core.Height = $sz * 0.13
+    $badgeSize = $sz * 0.58
+    $script:badge.Width = $badgeSize
+    $script:badge.Height = $badgeSize
+    $logoSize = $sz * 0.44
+    $script:logo.Width = $logoSize
+    $script:logo.Height = $logoSize
 
     $center = $script:ballHostSize / 2.0
     $script:hoverScale.CenterX = $center
@@ -358,7 +381,7 @@ function Apply-Config {
     }
 }
 
-$script:pendingConfig = [pscustomobject]@{ size = 64; opacity = 1; showBubble = $true }
+$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showBubble = $true }
 
 # ---------------------------------------------------------------- tones and animations
 $script:tones = @{

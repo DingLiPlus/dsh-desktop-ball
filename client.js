@@ -18,10 +18,10 @@ window.__ModuleLoader__.load({
       summary: '调整 DSH 悬浮球的直径、不透明度与悬停气泡。',
       intro: '修改保存后立即应用到桌面上的悬浮球，无需重载插件。',
       sizeLabel: '悬浮球直径',
-      sizeHint: '范围 48–96 DIP，默认 64。',
+      sizeHint: '范围 48–96 DIP，默认 50。',
       sizeValue: '{value} DIP',
       opacityLabel: '不透明度',
-      opacityHint: '范围 30%–100%，默认 100%；数值越低越淡。',
+      opacityHint: '范围 30%–100%，默认 60%；数值越低越淡。',
       opacityValue: '{value}%',
       bubbleLabel: '悬停气泡',
       bubbleHint: '鼠标停在球上时显示状态气泡；关闭后仍可拖动和右键菜单。',
@@ -40,10 +40,10 @@ window.__ModuleLoader__.load({
       summary: 'Adjust the desktop ball diameter, opacity and hover bubble.',
       intro: 'Saved changes apply to the desktop ball immediately; the plugin is not reloaded.',
       sizeLabel: 'Ball diameter',
-      sizeHint: '48–96 DIP, default 64.',
+      sizeHint: '48–96 DIP, default 50.',
       sizeValue: '{value} DIP',
       opacityLabel: 'Opacity',
-      opacityHint: '30%–100%, default 100%. Lower values make the ball fainter.',
+      opacityHint: '30%–100%, default 60%. Lower values make the ball fainter.',
       opacityValue: '{value}%',
       bubbleLabel: 'Hover bubble',
       bubbleHint: 'Show the status bubble while hovering the ball. Dragging and the context menu stay available when off.',
@@ -98,8 +98,8 @@ window.__ModuleLoader__.load({
     function normalizeValues(value) {
       const v = value !== null && typeof value === 'object' ? value : {};
       return {
-        size: Math.round(clampNumber(v.size, 48, 96, 64)),
-        opacity: Math.round(clampNumber(v.opacity, 0.3, 1, 1) * 100) / 100,
+        size: Math.round(clampNumber(v.size, 48, 96, 50)),
+        opacity: Math.round(clampNumber(v.opacity, 0.3, 1, 0.6) * 100) / 100,
         showBubble: v.showBubble === undefined ? true : Boolean(v.showBubble),
       };
     }

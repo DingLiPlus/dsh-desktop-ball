@@ -4,6 +4,6 @@
     - id: dsh-desktop-ball
       name: "@local/dsh-desktop-ball"
       config:
-        size: 64
-        opacity: 1
+        size: 50
+        opacity: 0.6
         showBubble: true
