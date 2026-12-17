@@ -31,11 +31,13 @@
     "registry": "https://registry.npmjs.org/"
   },
   "type": "module",
+  "icon": "assets/icon.svg",
   "exports": {
     ".": "./src/host.js",
     "./client": "./src/client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./assets/icon.svg"
+    "./icon": "./assets/icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "src",
