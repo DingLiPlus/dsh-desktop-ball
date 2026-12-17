@@ -9,19 +9,26 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useCallback, useEffect, useId, useState } = React;
+    const { useCallback, useEffect, useId, useRef, useState } = React;
 
     const NS = 'desktopBallSettings';
     const ROW_KEY = '@dingniuniu/dsh-desktop-ball#dsh-desktop-ball';
+    const FIELDS = ['size', 'opacity', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration'];
+    const DEFAULTS = Object.freeze({
+      size: 50, opacity: 0.6, showBubble: true,
+      reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true,
+      reminderDuration: 10,
+    });
+    const AUTO_SAVE_DELAY_MS = 250;
 
     const zh = {
       summary: '调整 DSH 悬浮球外观、通知浮窗、通知类型与自动收起时长。',
-      intro: '修改保存后立即应用到桌面上的悬浮球与通知浮窗，无需重载插件。会话标题只在本机浮窗内存中显示，不写入日志。',
+      intro: '修改会自动保存并立即应用，无需重载插件。会话标题只在本机浮窗内存中显示，不写入日志。',
       sizeLabel: '悬浮球直径',
       sizeHint: '范围 48–96 DIP，默认 50。',
       sizeValue: '{value} DIP',
       opacityLabel: '不透明度',
-      opacityHint: '同步控制悬浮球与浮窗外壳，范围 30%–100%，默认 60%；文字始终不透明。',
+      opacityHint: '同步控制悬浮球与整张通知浮窗，范围 30%–100%，默认 60%；指针移入后恢复实心。',
       opacityValue: '{value}%',
       bubbleLabel: '悬停气泡',
       bubbleHint: '鼠标停在球上约 0.25 秒后显示可点击的浮窗；不用固定也能直接交互，点右上角的图钉图标可保持展开（固定后图钉变蓝）。关闭后仍可单击悬浮球打开列表、双击唤回 DSH。',
@@ -40,12 +47,12 @@ window.__ModuleLoader__.load({
       duration20: '20 秒',
       duration30: '30 秒',
       durationNever: '不自动收起',
-      save: '保存',
       saving: '正在保存…',
-      discard: '撤销修改',
-      saved: '已保存并立即生效。',
-      saveFailed: '保存失败，请重试。',
-      dirty: '有未保存的修改',
+      pending: '正在自动保存…',
+      saved: '已自动保存并生效。',
+      saveFailed: '保存失败，请修改任意选项重试。',
+      reset: '恢复默认',
+      resetDefaults: '恢复全部默认设置',
       loading: '正在读取配置…',
       unavailable: '配置暂不可用。请确认插件已启用，然后重新打开本页。',
       readonly: '当前配置为只读。',
@@ -53,12 +60,12 @@ window.__ModuleLoader__.load({
 
     const en = {
       summary: 'Adjust the desktop ball, notification panel, notification types and auto-collapse time.',
-      intro: 'Saved changes apply immediately to the desktop ball and notification panel without reloading. Session titles stay in local overlay memory and are never logged.',
+      intro: 'Changes are saved and applied automatically without reloading. Session titles stay in local overlay memory and are never logged.',
       sizeLabel: 'Ball diameter',
       sizeHint: '48–96 DIP, default 50.',
       sizeValue: '{value} DIP',
       opacityLabel: 'Opacity',
-      opacityHint: 'Controls both the ball and the panel shell: 30%–100%, default 60%. Text stays opaque.',
+      opacityHint: 'Controls the ball and the entire notification panel together: 30%–100%, default 60%. Hovering makes them solid.',
       opacityValue: '{value}%',
       bubbleLabel: 'Hover bubble',
       bubbleHint: 'Show a clickable panel after hovering about 0.25 s. The panel is interactive without pinning; click the pushpin icon at the top right to keep it open (it turns blue while pinned). Single-click opening and double-click return still work when off.',
@@ -77,12 +84,12 @@ window.__ModuleLoader__.load({
       duration20: '20 seconds',
       duration30: '30 seconds',
       durationNever: 'Never auto-collapse',
-      save: 'Save',
       saving: 'Saving…',
-      discard: 'Discard changes',
-      saved: 'Saved and applied.',
-      saveFailed: 'Save failed. Please try again.',
-      dirty: 'Unsaved changes',
+      pending: 'Saving automatically…',
+      saved: 'Saved automatically and applied.',
+      saveFailed: 'Save failed. Change any option to try again.',
+      reset: 'Restore defaults',
+      resetDefaults: 'Restore all default settings',
       loading: 'Loading configuration…',
       unavailable: 'Configuration is unavailable. Make sure the plugin is enabled, then reopen this page.',
       readonly: 'Configuration is read-only.',
@@ -110,8 +117,6 @@ window.__ModuleLoader__.load({
       '.dsb-footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px}',
       '.dsb-btn{display:inline-flex;align-items:center;justify-content:center;height:30px;padding:0 14px;border-radius:8px;font-size:13px;font-weight:500;line-height:1;cursor:pointer;border:1px solid transparent}',
       '.dsb-btn:disabled{opacity:.45;cursor:default}',
-      '.dsb-btn-primary{background:var(--dsw-alias-button-primary-fill);color:var(--dsw-alias-label-primary-foreground)}',
-      '.dsb-btn-primary:not(:disabled):hover{background:var(--dsw-alias-button-primary-hover)}',
       '.dsb-btn-ghost{background:transparent;border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}',
       '.dsb-btn-ghost:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}',
       '.dsb-msg{font-size:12px;color:var(--dsw-alias-label-tertiary)}',
@@ -131,14 +136,14 @@ window.__ModuleLoader__.load({
       const v = value !== null && typeof value === 'object' ? value : {};
       const duration = Number(v.reminderDuration);
       return {
-        size: Math.round(clampNumber(v.size, 48, 96, 50)),
-        opacity: Math.round(clampNumber(v.opacity, 0.3, 1, 0.6) * 100) / 100,
-        showBubble: v.showBubble === undefined ? true : Boolean(v.showBubble),
-        reminderEnabled: v.reminderEnabled === undefined ? true : Boolean(v.reminderEnabled),
-        notifyWaiting: v.notifyWaiting === undefined ? true : Boolean(v.notifyWaiting),
-        notifyError: v.notifyError === undefined ? true : Boolean(v.notifyError),
-        notifyCompleted: v.notifyCompleted === undefined ? true : Boolean(v.notifyCompleted),
-        reminderDuration: [0, 5, 10, 20, 30].includes(duration) ? duration : 10,
+        size: Math.round(clampNumber(v.size, 48, 96, DEFAULTS.size)),
+        opacity: Math.round(clampNumber(v.opacity, 0.3, 1, DEFAULTS.opacity) * 100) / 100,
+        showBubble: v.showBubble === undefined ? DEFAULTS.showBubble : Boolean(v.showBubble),
+        reminderEnabled: v.reminderEnabled === undefined ? DEFAULTS.reminderEnabled : Boolean(v.reminderEnabled),
+        notifyWaiting: v.notifyWaiting === undefined ? DEFAULTS.notifyWaiting : Boolean(v.notifyWaiting),
+        notifyError: v.notifyError === undefined ? DEFAULTS.notifyError : Boolean(v.notifyError),
+        notifyCompleted: v.notifyCompleted === undefined ? DEFAULTS.notifyCompleted : Boolean(v.notifyCompleted),
+        reminderDuration: [0, 5, 10, 20, 30].includes(duration) ? duration : DEFAULTS.reminderDuration,
       };
     }
 
@@ -207,49 +212,63 @@ window.__ModuleLoader__.load({
       const revision = form && form.state ? form.state.revision : undefined;
       const writable = Boolean(form && form.state && form.state.writable);
       const saved = normalizeValues(form && form.state ? form.state.value : undefined);
+      const savedKey = JSON.stringify(FIELDS.map((field) => saved[field]));
+      const defaultsKey = JSON.stringify(FIELDS.map((field) => DEFAULTS[field]));
 
       const [draft, setDraft] = useState(null);
       const [saving, setSaving] = useState(false);
       const [message, setMessage] = useState(null);
+      const [retry, setRetry] = useState(0);
+      const lastAttemptRef = useRef(null);
       const baseId = useId();
 
       // A new Host revision (our save or another client's edit) replaces the draft.
       useEffect(() => {
         setDraft(null);
+        lastAttemptRef.current = null;
       }, [revision]);
 
       const current = draft === null ? saved : draft;
-      const fields = ['size', 'opacity', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration'];
-      const dirty = draft !== null && fields.some((field) => current[field] !== saved[field]);
+      const currentKey = JSON.stringify(FIELDS.map((field) => current[field]));
+      const dirty = draft !== null && currentKey !== savedKey;
 
       const edit = useCallback((field, value) => {
         setMessage(null);
         setDraft((prev) => ({ ...(prev === null ? normalizeValues(form && form.state ? form.state.value : undefined) : prev), [field]: value }));
       }, [form]);
 
-      const discard = useCallback(() => {
-        setDraft(null);
+      const restoreDefaults = useCallback(() => {
+        if (!writable || saving) return;
+        lastAttemptRef.current = null;
         setMessage(null);
-      }, []);
+        setDraft({ ...DEFAULTS });
+        setRetry((value) => value + 1);
+      }, [writable, saving]);
 
-      const save = useCallback(async () => {
-        if (!dirty || saving || !writable || !form) return;
+      // Slider drags and quick successive toggles are coalesced into one
+      // revision-fenced mutation. Failed writes wait for another edit or the
+      // Reset button instead of retrying in a loop.
+      useEffect(() => {
+        if (status !== 'ready' || !writable || !form || saving || !dirty) return undefined;
         const ops = [];
-        for (const field of fields) {
+        for (const field of FIELDS) {
           if (current[field] !== saved[field]) ops.push({ op: 'set', path: [field], value: current[field] });
         }
-        if (ops.length === 0) return;
-        setSaving(true);
-        setMessage(null);
-        try {
-          const ok = await form.mutate(ops, revision);
-          setMessage(ok ? 'saved' : 'saveFailed');
-        } catch {
-          setMessage('saveFailed');
-        } finally {
-          setSaving(false);
-        }
-      }, [dirty, saving, writable, form, current, saved, revision]);
+        if (ops.length === 0) return undefined;
+        const attempt = revision + '\n' + JSON.stringify(ops);
+        if (lastAttemptRef.current === attempt) return undefined;
+        const timer = setTimeout(() => {
+          lastAttemptRef.current = attempt;
+          setSaving(true);
+          setMessage(null);
+          Promise.resolve()
+            .then(() => form.mutate(ops, revision))
+            .then((ok) => setMessage(ok ? 'saved' : 'saveFailed'))
+            .catch(() => setMessage('saveFailed'))
+            .finally(() => setSaving(false));
+        }, AUTO_SAVE_DELAY_MS);
+        return () => clearTimeout(timer);
+      }, [status, writable, form, saving, dirty, currentKey, savedKey, revision, retry]);
 
       if (status === 'loading') return h(Note, { text: t('loading') });
       if (status !== 'ready' || !form) return h(Note, { text: t('unavailable') });
@@ -270,7 +289,7 @@ window.__ModuleLoader__.load({
         { value: 30, label: t('duration30') },
         { value: 0, label: t('durationNever') },
       ];
-      const messageText = message === 'saved' ? t('saved') : message === 'saveFailed' ? t('saveFailed') : dirty ? t('dirty') : !writable ? t('readonly') : '';
+      const messageText = message === 'saved' ? t('saved') : message === 'saveFailed' ? t('saveFailed') : saving ? t('saving') : dirty ? t('pending') : !writable ? t('readonly') : '';
       const messageClass = 'dsb-msg' + (message === 'saved' ? ' dsb-msg-ok' : message === 'saveFailed' ? ' dsb-msg-err' : '');
 
       return h('div', { className: 'dsb-root' },
@@ -313,49 +332,48 @@ window.__ModuleLoader__.load({
             disabled,
             onChange: (value) => edit('reminderEnabled', value),
           }),
-          h(ToggleRow, {
-            id: waitingId,
-            label: t('waitingLabel'),
-            hint: t('waitingHint'),
-            checked: current.notifyWaiting,
-            disabled,
-            onChange: (value) => edit('notifyWaiting', value),
-          }),
-          h(ToggleRow, {
-            id: errorId,
-            label: t('errorLabel'),
-            hint: t('errorHint'),
-            checked: current.notifyError,
-            disabled,
-            onChange: (value) => edit('notifyError', value),
-          }),
-          h(ToggleRow, {
-            id: completedId,
-            label: t('completedLabel'),
-            hint: t('completedHint'),
-            checked: current.notifyCompleted,
-            disabled,
-            onChange: (value) => edit('notifyCompleted', value),
-          }),
-          h(SelectRow, {
-            id: durationId,
-            label: t('durationLabel'),
-            hint: t('durationHint'),
-            value: current.reminderDuration,
-            options: durationOptions,
-            disabled,
-            onChange: (value) => edit('reminderDuration', value),
-          }),
+          current.reminderEnabled ? h(React.Fragment, null,
+            h(ToggleRow, {
+              id: waitingId,
+              label: t('waitingLabel'),
+              hint: t('waitingHint'),
+              checked: current.notifyWaiting,
+              disabled,
+              onChange: (value) => edit('notifyWaiting', value),
+            }),
+            h(ToggleRow, {
+              id: errorId,
+              label: t('errorLabel'),
+              hint: t('errorHint'),
+              checked: current.notifyError,
+              disabled,
+              onChange: (value) => edit('notifyError', value),
+            }),
+            h(ToggleRow, {
+              id: completedId,
+              label: t('completedLabel'),
+              hint: t('completedHint'),
+              checked: current.notifyCompleted,
+              disabled,
+              onChange: (value) => edit('notifyCompleted', value),
+            }),
+            h(SelectRow, {
+              id: durationId,
+              label: t('durationLabel'),
+              hint: t('durationHint'),
+              value: current.reminderDuration,
+              options: durationOptions,
+              disabled,
+              onChange: (value) => edit('reminderDuration', value),
+            }),
+          ) : null,
         ),
         h('div', { className: 'dsb-footer' },
           h('button', {
-            type: 'button', className: 'dsb-btn dsb-btn-primary',
-            disabled: disabled || !dirty, onClick: save,
-          }, saving ? t('saving') : t('save')),
-          h('button', {
             type: 'button', className: 'dsb-btn dsb-btn-ghost',
-            disabled: disabled || !dirty, onClick: discard,
-          }, t('discard')),
+            title: t('resetDefaults'), 'aria-label': t('resetDefaults'),
+            disabled: disabled || (savedKey === defaultsKey && !dirty), onClick: restoreDefaults,
+          }, t('reset')),
           h('span', { className: messageClass, role: 'status', 'aria-live': 'polite' }, messageText),
         ),
       );
