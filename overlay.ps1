@@ -78,8 +78,13 @@ public static class DshBallNative {
     }
     public static bool ActivateWindow(IntPtr h) {
         if (h == IntPtr.Zero) return false;
-        if (IsIconic(h)) ShowWindow(h, 9); else ShowWindow(h, 5);
         IntPtr fg = GetForegroundWindow();
+        // DSH can already be foreground. Calling ShowWindow on the visible,
+        // maximized Electron window in that state hides it (it disappears from
+        // the desktop like a minimize). Only restore a window that is actually
+        // minimized or hidden; an already-foreground window needs no changes.
+        if (fg == h && IsWindowVisible(h) && !IsIconic(h)) return true;
+        if (IsIconic(h) || !IsWindowVisible(h)) ShowWindow(h, 9);
         uint pid;
         uint targetThread = GetWindowThreadProcessId(h, out pid);
         uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out pid);
