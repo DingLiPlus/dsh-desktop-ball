@@ -56,7 +56,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     if (s === undefined) {
       const t = now();
       s = {
-        status: 'idle', tools: 0, waiting: 0, waitKinds: [], error: false, errorAt: 0,
+        status: 'idle', tools: 0, waiting: 0, waitKinds: [], waitMuted: false, error: false, errorAt: 0, errorMuted: false,
         completedAt: 0, completedUnread: false, subagents: new Set(), lastTool: null,
         title: '', createdAt: 0, updatedAt: t, runningAt: 0,
       };
@@ -105,6 +105,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       s.status = 'running';
       s.error = false;
       s.errorAt = 0;
+      s.errorMuted = false;
       s.completedUnread = false;
       s.completedAt = 0;
       if (!wasRunning) { s.runningAt = t; s.updatedAt = t; }
@@ -117,6 +118,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       s.tools = 0;
       s.waiting = 0;
       s.waitKinds = [];
+      s.waitMuted = false;
       s.subagents.clear();
       s.lastTool = null;
     }
@@ -145,6 +147,9 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     const normalized = WAIT_KINDS.has(kind) ? kind : 'general';
     s.waitKinds.push(normalized);
     s.waiting = s.waitKinds.length;
+    // A newly arrived wait is a new notification, even when an earlier
+    // pending wait was cleared while it remained unresolved.
+    s.waitMuted = false;
     s.updatedAt = now();
     touch('wait', LABELS.waiting);
   }
@@ -164,6 +169,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       }
     }
     s.waiting = s.waitKinds.length;
+    if (s.waiting === 0) s.waitMuted = false;
     s.updatedAt = now();
   }
 
@@ -172,6 +178,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     const s = slot(id);
     const t = now();
     s.error = true;
+    s.errorMuted = false;
     if (!s.errorAt) s.errorAt = t;
     s.updatedAt = t;
     touch('error', LABELS.error);
@@ -191,6 +198,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     s.tools = 0;
     s.waiting = 0;
     s.waitKinds = [];
+    s.waitMuted = false;
     s.subagents.clear();
     s.lastTool = null;
     const t = now();
@@ -200,10 +208,14 @@ export function createAggregator({ now = () => Date.now() } = {}) {
         if (!s.errorAt) s.errorAt = t;
         touch('error', LABELS.error);
       }
+      // A fresh failed turn boundary is a new notification even when the
+      // previous sticky error was already cleared from the list.
+      s.errorMuted = false;
       s.updatedAt = t;
     } else if (kind === 'completed') {
       s.error = false;
       s.errorAt = 0;
+      s.errorMuted = false;
       s.completedAt = t;
       s.completedUnread = true;
       s.updatedAt = t;
@@ -224,6 +236,22 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     s.completedUnread = false;
     s.updatedAt = now();
     return true;
+  }
+
+  /**
+   * Dismiss every notification currently represented in the panel. Clearing
+   * is not acknowledgement of the underlying task state: a still-pending wait
+   * or sticky error remains visible on the ball, and a later wait/error event
+   * (or a new run with a new completion) produces a new notification.
+   */
+  function clearReminders() {
+    let cleared = 0;
+    for (const s of sessions.values()) {
+      if (s.waiting > 0 && !s.waitMuted) { s.waitMuted = true; cleared += 1; }
+      if (s.error && !s.errorMuted) { s.errorMuted = true; cleared += 1; }
+      if (s.completedUnread) { s.completedUnread = false; cleared += 1; }
+    }
+    return cleared;
   }
 
   /** A subagent run is attributed to its parent session; it never counts as its own session. */
@@ -330,13 +358,13 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       let at = s.updatedAt;
       if (st === 'waiting') {
         tone = 'waiting';
-        reminder = 'waiting';
+        reminder = s.waitMuted ? null : 'waiting';
         waitKind = s.waitKinds.includes('approval') ? 'approval' : s.waitKinds.includes('question') ? 'question' : 'general';
         label = waitKind === 'approval' ? LABELS.waitApproval : waitKind === 'question' ? LABELS.waitQuestion : LABELS.waitGeneral;
         at = s.updatedAt;
       } else if (st === 'error') {
         tone = 'error';
-        reminder = 'error';
+        reminder = s.errorMuted ? null : 'error';
         label = LABELS.error;
         at = s.errorAt || s.updatedAt;
       } else if (s.completedUnread) {
@@ -393,6 +421,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     setError,
     endTurn,
     acknowledge,
+    clearReminders,
     subagentStart,
     subagentEnd,
     snapshot,

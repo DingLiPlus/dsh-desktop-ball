@@ -207,6 +207,8 @@ $script:currentRows = @()
 $script:renderedRowsKey = ''
 $script:panelOpen = $false
 $script:panelMode = ''
+$script:pinnedFromMode = ''
+$script:pinnedAutoRemainingMs = -1.0
 $script:panelHover = $false
 $script:pointerOnBall = $false
 $script:ballHover = $false
@@ -233,6 +235,7 @@ $script:firstSnapshot = $true
 $script:autoRemainingMs = -1.0
 $script:autoLastTick = [DateTime]::MinValue
 $script:panelInteractiveAt = [DateTime]::MinValue
+$script:clearingNotifications = $false
 $script:pressActive = $false
 $script:didDrag = $false
 $script:pressX = 0
@@ -332,12 +335,25 @@ $panelXaml = @'
         <Grid x:Name="PanelContent" Margin="18,15,18,13" Background="Transparent">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid Grid.Row="0" Background="Transparent">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Border x:Name="HeaderDot" Width="8" Height="8" CornerRadius="4" VerticalAlignment="Top" Margin="0,6,0,0"/>
             <StackPanel Grid.Column="1" Margin="9,0,0,0">
               <TextBlock x:Name="HeaderTitle" FontSize="15" FontWeight="SemiBold" FontFamily="Microsoft YaHei UI, Segoe UI" TextTrimming="CharacterEllipsis"/>
               <TextBlock x:Name="ActivityText" Margin="0,2,0,0" FontSize="11.5" FontFamily="Microsoft YaHei UI, Segoe UI" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
+            <Button x:Name="PinButton" Grid.Column="2" Width="28" Height="28" Padding="0" Margin="8,-2,0,0" VerticalAlignment="Top" HorizontalAlignment="Right" Cursor="Hand" Focusable="True" BorderThickness="1" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE840;">
+              <Button.Template>
+                <ControlTemplate TargetType="Button">
+                  <Border x:Name="PinSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="PinSurface" Property="Opacity" Value="0.78"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="PinSurface" Property="Opacity" Value="0.60"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Button.Template>
+            </Button>
           </Grid>
           <Grid Grid.Row="1" Margin="0,9,0,0" Background="Transparent">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -348,6 +364,19 @@ $panelXaml = @'
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom">
               <TextBlock x:Name="ReminderNumber" FontSize="30" FontWeight="SemiBold" FontFamily="Segoe UI" LineHeight="32" LineStackingStrategy="BlockLineHeight"/>
               <TextBlock x:Name="ReminderLabel" Margin="7,0,0,4" VerticalAlignment="Bottom" FontSize="12" FontFamily="Microsoft YaHei UI, Segoe UI"/>
+              <Button x:Name="ClearButton" Width="28" Height="28" Padding="0" Margin="6,0,0,1" VerticalAlignment="Bottom" Cursor="Hand" Focusable="True" BorderThickness="1" FontFamily="Segoe MDL2 Assets" FontSize="13" Content="&#xE74D;">
+                <Button.Template>
+                  <ControlTemplate TargetType="Button">
+                    <Border x:Name="ClearSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ClearSurface" Property="Opacity" Value="0.78"/></Trigger>
+                      <Trigger Property="IsPressed" Value="True"><Setter TargetName="ClearSurface" Property="Opacity" Value="0.60"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Button.Template>
+              </Button>
             </StackPanel>
           </Grid>
           <Border x:Name="Divider" Grid.Row="2" Height="1" Margin="0,8,0,0"/>
@@ -405,6 +434,8 @@ $script:divider = $script:panelWindow.FindName('Divider')
 $script:panelScroll = $script:panelWindow.FindName('PanelScroll')
 $script:panelItems = $script:panelWindow.FindName('PanelItems')
 $script:panelFooter = $script:panelWindow.FindName('PanelFooter')
+$script:pinButton = $script:panelWindow.FindName('PinButton')
+$script:clearButton = $script:panelWindow.FindName('ClearButton')
 
 # ---------------------------------------------------------------- themes
 $script:themes = @{
@@ -415,6 +446,7 @@ $script:themes = @{
         waiting = '#8A4B00'; completed = '#0F6B4F'; error = '#B42332'
         thinking = '#155FCC'; tool = '#08717C'; subagent = '#3B4FC4'; idle = '#62748D'
         divider = '#283A5E8C'; hover = '#182D6BB0'; rim = '#D9FFFFFF'; footer = '#52657F'; shadow = '#03102E'
+        controlBg = '#142D6BB0'; controlFg = '#234469'; pinActiveBg = '#FF155FCC'; pinActiveFg = '#FFFFFFFF'
     }
     dark = @{
         shell = @('#FF6384AD', '#FF33567F', '#FF1A3658', '#FF294B70')
@@ -423,6 +455,7 @@ $script:themes = @{
         waiting = '#FFC266'; completed = '#7CE3B0'; error = '#FF9B9B'
         thinking = '#8FC7FF'; tool = '#6FE3E8'; subagent = '#B4C4FF'; idle = '#9DB1CB'
         divider = '#33FFFFFF'; hover = '#26FFFFFF'; rim = '#59FFFFFF'; footer = '#9DB1CB'; shadow = '#000000'
+        controlBg = '#1AFFFFFF'; controlFg = '#C9D5E6'; pinActiveBg = '#FF2D7EE6'; pinActiveFg = '#FFFFFFFF'
     }
 }
 
@@ -461,17 +494,19 @@ function Apply-PanelTheme([string]$name) {
 }
 
 function Update-PanelAppearance {
-    if ($null -eq $script:panelShell) { return }
+    if ($null -eq $script:panelCard) { return }
     $p = [double]$script:opacityValue
     $hot = $script:panelOpen -and $script:ballHover
+    # The card is one visual group: its whole surface follows the same opacity
+    # as the ball, and both become solid together while hovered or interacting.
+    $script:panelShell.Opacity = 1.0
+    $script:panelReading.Opacity = 1.0
     if ($hot) {
-        $script:panelShell.Opacity = 1.0
-        $script:panelReading.Opacity = 1.0
+        $script:panelCard.Opacity = 1.0
         $script:panelShadow.Opacity = 0.36
     } else {
-        $script:panelShell.Opacity = $p
-        $script:panelReading.Opacity = 0.78 + 0.22 * $p
-        $script:panelShadow.Opacity = 0.18 + 0.14 * $p
+        $script:panelCard.Opacity = $p
+        $script:panelShadow.Opacity = 0.30
     }
 }
 
@@ -802,13 +837,20 @@ function Get-RelativeTime($epochMs) {
 }
 
 function Get-ActivityText {
-    if ($null -eq $script:snapshot) { return [string]$script:ui.noActivity }
-    $act = $script:snapshot.activity
-    if ($null -eq $act -or -not (Test-Number $act.at)) { return [string]$script:ui.noActivity }
-    $rel = Get-RelativeTime $act.at
-    $label = [string]$act.label
-    if ([string]::IsNullOrEmpty($label)) { return $rel }
-    return [string]($script:ui.activityFormat -f $label, $rel)
+    $latestAt = $null
+    $latestLabel = ''
+    foreach ($r in @($script:currentRows)) {
+        if ($null -eq $r -or -not (Test-Number $r.at)) { continue }
+        $at = [double]$r.at
+        if ($null -eq $latestAt -or $at -gt $latestAt) {
+            $latestAt = $at
+            $latestLabel = [string]$r.label
+        }
+    }
+    if ($null -eq $latestAt) { return [string]$script:ui.noActivity }
+    $rel = Get-RelativeTime $latestAt
+    if ([string]::IsNullOrEmpty($latestLabel)) { return $rel }
+    return [string]($script:ui.activityFormat -f $latestLabel, $rel)
 }
 
 function Update-PanelActivity {
@@ -829,6 +871,10 @@ function Get-RowsSignature($rows) {
     return $sb.ToString()
 }
 
+function Test-AutoPaused {
+    return [bool]($script:ballHover -or $script:panelHover -or $script:menuOpen -or $script:activating -or ($script:panelMode -eq 'auto' -and $script:panelWindow.IsKeyboardFocusWithin))
+}
+
 function Update-PanelFooter {
     $t = $script:themes[$script:panelTheme]
     $text = ''
@@ -841,11 +887,19 @@ function Update-PanelFooter {
     } elseif ($script:panelMode -eq 'preview') {
         if ($script:overflowTotal -gt 0) { $text = [string]($script:ui.footerMorePreview -f $script:overflowTotal) } else { $text = [string]$script:ui.footerPreview }
     } elseif ($script:panelMode -eq 'auto') {
-        if ($script:overflowTotal -gt 0) { $text = [string]($script:ui.footerMoreScroll -f $script:overflowTotal) } else { $text = [string]$script:ui.footerAuto }
+        if ($script:autoRemainingMs -ge 0.0) {
+            $seconds = [int][Math]::Max(0.0, [Math]::Ceiling($script:autoRemainingMs / 1000.0))
+            if (Test-AutoPaused) { $text = [string]($script:ui.footerAutoPaused -f $seconds) }
+            else { $text = [string]($script:ui.footerCountdown -f $seconds) }
+        } else {
+            $text = [string]$script:ui.footerAutoNever
+        }
     } else {
-        if ($script:overflowTotal -gt 0) { $text = [string]($script:ui.footerMoreScroll -f $script:overflowTotal) } else { $text = [string]$script:ui.footerPinned }
+        if ($script:overflowTotal -gt 0) { $text = [string]($script:ui.footerMorePinned -f $script:overflowTotal) } else { $text = [string]$script:ui.footerPinned }
     }
-    $script:panelFooter.Text = $text
+    if ($script:panelFooter.Text -ne $text) {
+        $script:panelFooter.Text = $text
+    }
     $script:panelFooter.Foreground = New-ColorBrush $color
 }
 
@@ -873,7 +927,9 @@ function Update-PanelHeader {
     elseif ($runCount -gt 0) {
         $title = [string]$script:ui.headerRunning
         $accentKey = 'thinking'
-        if ($null -ne $script:snapshot -and $null -ne $script:snapshot.tone -and $t.ContainsKey([string]$script:snapshot.tone)) { $accentKey = [string]$script:snapshot.tone }
+        foreach ($r in $rows) {
+            if ($null -ne $r -and $r.isRunning -eq $true -and $t.ContainsKey([string]$r.tone)) { $accentKey = [string]$r.tone; break }
+        }
     } elseif ($completedCount -gt 0) { $title = [string]$script:ui.headerCompleted; $accentKey = 'completed' }
 
     $accent = New-ColorBrush ([string]$t[$accentKey])
@@ -891,6 +947,30 @@ function Update-PanelHeader {
     $script:reminderLabel.Text = [string]$script:ui.reminderLabel
     $script:runLabel.Foreground = New-ColorBrush ([string]$t.secondary)
     $script:reminderLabel.Foreground = New-ColorBrush ([string]$t.secondary)
+    $pinned = ($script:panelMode -eq 'pinned')
+    if ($pinned) {
+        $script:pinButton.Content = [string][char]0xE840
+        $script:pinButton.ToolTip = [string]$script:ui.pinTipUnpin
+        [System.Windows.Automation.AutomationProperties]::SetName($script:pinButton, [string]$script:ui.pinNameUnpin)
+        $script:pinButton.Background = New-ColorBrush ([string]$t.pinActiveBg)
+        $script:pinButton.BorderBrush = New-ColorBrush ([string]$t.pinActiveBg)
+        $script:pinButton.Foreground = New-ColorBrush ([string]$t.pinActiveFg)
+    } else {
+        $script:pinButton.Content = [string][char]0xE840
+        $script:pinButton.ToolTip = [string]$script:ui.pinTipPin
+        [System.Windows.Automation.AutomationProperties]::SetName($script:pinButton, [string]$script:ui.pinNamePin)
+        $script:pinButton.Background = New-ColorBrush ([string]$t.controlBg)
+        $script:pinButton.BorderBrush = New-ColorBrush ([string]$t.divider)
+        $script:pinButton.Foreground = New-ColorBrush ([string]$t.controlFg)
+    }
+    $script:clearButton.Content = [string][char]0xE74D
+    $script:clearButton.ToolTip = [string]$script:ui.clearAllTip
+    [System.Windows.Automation.AutomationProperties]::SetName($script:clearButton, [string]$script:ui.clearName)
+    $script:clearButton.Background = New-ColorBrush ([string]$t.controlBg)
+    $script:clearButton.BorderBrush = New-ColorBrush ([string]$t.divider)
+    $script:clearButton.Foreground = New-ColorBrush ([string]$t.controlFg)
+    if ($remCount -gt 0) { $script:clearButton.Visibility = [System.Windows.Visibility]::Visible }
+    else { $script:clearButton.Visibility = [System.Windows.Visibility]::Collapsed }
     Update-PanelFooter
 }
 
@@ -972,7 +1052,6 @@ function New-RowControl($row) {
     $border.Add_MouseEnter({
         param($s, $e)
         try {
-            if ($script:panelMode -eq 'preview') { return }
             $th = $script:themes[$script:panelTheme]
             $s.Background = New-ColorBrush ([string]$th.hover)
         } catch { }
@@ -1038,7 +1117,6 @@ function Update-PanelContent([switch]$Force) {
     } else {
         foreach ($r in $rows) { [void]$script:panelItems.Children.Add((New-RowControl $r)) }
         $maxRows = 6
-        if ($script:panelMode -eq 'preview') { $maxRows = 4 }
         $visible = [Math]::Min($rows.Count, $maxRows)
         if ($rows.Count -gt $maxRows) { $script:overflowTotal = $rows.Count - $maxRows }
         $listHeight = [double]($visible * 46)
@@ -1066,10 +1144,11 @@ function Apply-PanelExStyle {
         $ex = $ex -bor 0x80
         $ex = $ex -band (-bnot 0x08000000)
         $ex = $ex -band (-bnot 0x20)
-        if ($script:panelMode -eq 'preview') { $ex = $ex -bor 0x08000000; $ex = $ex -bor 0x20 }
-        elseif ($script:panelMode -eq 'auto') { $ex = $ex -bor 0x08000000 }
+        # Every panel mode accepts clicks. Preview and auto stay no-activate
+        # until the user explicitly pins the panel; they are never click-through.
+        if ($script:panelMode -eq 'preview' -or $script:panelMode -eq 'auto') { $ex = $ex -bor 0x08000000 }
         [void][DshBallNative]::SetWindowLong($script:panelHwnd, -20, $ex)
-        $script:panelWindow.IsHitTestVisible = ($script:panelMode -ne 'preview')
+        $script:panelWindow.IsHitTestVisible = $true
     } catch { Write-Log 'panel exstyle update failed' }
 }
 
@@ -1079,6 +1158,9 @@ function Show-Panel([string]$mode) {
     if ($mode -eq 'auto' -and (-not $script:reminderEnabled -or $script:notificationsPaused)) { return }
     if ($script:panelOpen) { Set-PanelMode $mode; return }
     $script:panelMode = $mode
+    $script:pinnedFromMode = ''
+    $script:pinnedAutoRemainingMs = -1.0
+    $script:clearingNotifications = $false
     $script:footerError = ''
     $script:renderedRowsKey = ''
     Update-PanelContent -Force
@@ -1104,6 +1186,7 @@ function Show-Panel([string]$mode) {
         if ($script:reminderDuration -gt 0) { $script:autoRemainingMs = [double]$script:reminderDuration * 1000.0 } else { $script:autoRemainingMs = -1.0 }
         $script:autoLastTick = [DateTime]::UtcNow
         $script:panelInteractiveAt = [DateTime]::UtcNow
+        Update-PanelFooter
     }
     Update-PanelAppearance
     Write-Log "panel shown mode=$mode theme=$script:panelTheme rows=$($script:currentRows.Count)"
@@ -1115,6 +1198,15 @@ function Set-PanelMode([string]$mode) {
     if ($mode -eq 'preview') { return }
     if ($mode -eq 'auto' -and ($script:panelMode -eq 'pinned' -or $script:panelMode -eq 'preview')) { return }
     $old = $script:panelMode
+    if ($mode -eq 'pinned') {
+        if ($old -eq 'auto') {
+            $script:pinnedFromMode = 'auto'
+            $script:pinnedAutoRemainingMs = $script:autoRemainingMs
+        } elseif ($old -eq 'preview') {
+            $script:pinnedFromMode = 'preview'
+            $script:pinnedAutoRemainingMs = -1.0
+        }
+    }
     $script:panelMode = $mode
     $script:footerError = ''
     Update-PanelContent -Force
@@ -1132,6 +1224,7 @@ function Set-PanelMode([string]$mode) {
         Write-Log "panel mode $old -> auto"
     }
     Update-PanelAppearance
+    Update-PanelFooter
 }
 
 function Hide-Panel {
@@ -1141,6 +1234,9 @@ function Hide-Panel {
     $script:panelMode = ''
     $script:panelHover = $false
     $script:autoRemainingMs = -1.0
+    $script:pinnedFromMode = ''
+    $script:pinnedAutoRemainingMs = -1.0
+    $script:clearingNotifications = $false
     $script:footerError = ''
     $script:renderedRowsKey = ''
     $script:previewLeaveSince = [DateTime]::MinValue
@@ -1203,7 +1299,7 @@ function Update-PointerAndTimers {
                     return
                 }
                 if ($script:autoRemainingMs -ge 0.0) {
-                    $paused = $script:panelHover -or $script:menuOpen -or $script:activating -or ($script:panelMode -eq 'auto' -and $script:panelWindow.IsKeyboardFocusWithin)
+                    $paused = Test-AutoPaused
                     if ($paused -or $script:autoLastTick -eq [DateTime]::MinValue) { $script:autoLastTick = $now }
                     else {
                         $dt = ($now - $script:autoLastTick).TotalMilliseconds
@@ -1216,6 +1312,7 @@ function Update-PointerAndTimers {
                         }
                     }
                 }
+                if ($script:panelOpen -and $script:panelMode -eq 'auto') { Update-PanelFooter }
             }
             Update-PanelActivity
         }
@@ -1298,6 +1395,58 @@ function Handle-ActivationResult($msg) {
     }
 }
 
+function Invoke-PinToggle {
+    if (-not $script:panelOpen -or $script:sessionLocked) { return }
+    if ($script:panelMode -ne 'pinned') {
+        Write-Log 'pin control: pin panel'
+        Set-PanelMode 'pinned'
+        return
+    }
+    # Unpinning never destroys the panel: return it to the transient source it
+    # came from (an auto notification resumes its remaining countdown, a hover
+    # preview once again hides after the pointer leaves).
+    $target = [string]$script:pinnedFromMode
+    if ($target -ne 'auto' -and $target -ne 'preview') { $target = 'preview' }
+    $restore = [double]$script:pinnedAutoRemainingMs
+    $script:panelMode = $target
+    $script:pinnedFromMode = ''
+    $script:pinnedAutoRemainingMs = -1.0
+    $script:footerError = ''
+    if ($target -eq 'auto') {
+        $script:autoRemainingMs = $restore
+        $script:autoLastTick = [DateTime]::UtcNow
+        $script:panelInteractiveAt = [DateTime]::MinValue
+        $script:previewLeaveSince = [DateTime]::MinValue
+    } else {
+        $script:autoRemainingMs = -1.0
+        $script:autoLastTick = [DateTime]::MinValue
+        $script:previewLeaveSince = [DateTime]::UtcNow
+    }
+    Update-PanelContent -Force
+    Apply-PanelExStyle
+    Update-PanelAppearance
+    Update-PanelFooter
+    Write-Log "pin control: unpin panel -> $target"
+}
+
+function Invoke-ClearNotifications {
+    if (-not $script:panelOpen -or $script:sessionLocked -or $script:activating -or $script:clearingNotifications) { return }
+    $hasReminder = $false
+    foreach ($r in @($script:currentRows)) {
+        if ($null -ne $r -and $null -ne $r.reminder) { $hasReminder = $true; break }
+    }
+    if (-not $hasReminder) { return }
+    $script:clearingNotifications = $true
+    $script:footerError = ''
+    try {
+        Write-Stdout '{"type":"clear-notifications"}'
+        Write-Log 'clear notifications requested'
+    } catch {
+        $script:clearingNotifications = $false
+        Write-Log 'clear notifications failed'
+    }
+}
+
 function Invoke-SingleClick {
     $script:lastClickTicks = 0L
     if ($script:sessionLocked) { return }
@@ -1365,6 +1514,7 @@ function Handle-Line([string]$line) {
             Write-Log "config size=$script:size opacity=$script:opacityValue showBubble=$script:showBubble reminderEnabled=$script:reminderEnabled types=$script:notifyWaiting/$script:notifyError/$script:notifyCompleted duration=$script:reminderDuration dshPidKnown=$($script:dshPid -gt 0)"
         }
         'state' {
+            $script:clearingNotifications = $false
             $oldSig = $script:renderedRowsKey
             $script:snapshot = $msg
             $tone = 'idle'
@@ -1418,6 +1568,13 @@ function Poll-Stdin {
 }
 
 # ---------------------------------------------------------------- interaction wiring
+$script:pinButton.Add_Click({
+    try { Invoke-PinToggle } catch { Write-Log "pin click failed: $($_.Exception.Message)" }
+})
+$script:clearButton.Add_Click({
+    try { Invoke-ClearNotifications } catch { Write-Log "clear click failed: $($_.Exception.Message)" }
+})
+
 $menu = New-Object System.Windows.Controls.ContextMenu
 $itemPause = New-Object System.Windows.Controls.MenuItem
 $itemPause.Header = [string]$script:ui.menuPause

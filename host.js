@@ -84,7 +84,7 @@ function makeVolatile(value) {
 }
 
 const CONFIG_META = Object.freeze({
-  description: 'DSH 桌面悬浮球：外观、提醒浮窗、提醒类型与自动收起时长。',
+  description: 'DSH 桌面悬浮球：外观、通知浮窗、通知类型与自动收起时长。',
 });
 
 // Schemastery JSON descriptor. Every node (root and children) carries toJSON():
@@ -133,28 +133,28 @@ const CONFIG_DICT = {
     type: 'boolean',
     meta: {
       volatile: true, default: true,
-      description: '是否在 DSH 不在前台时自动弹出提醒浮窗，默认开启。关闭后仍可悬停预览、单击固定列表和双击唤回 DSH。',
+      description: '是否在 DSH 不在前台时自动弹出通知浮窗，默认开启。关闭后仍可悬停或单击查看可交互列表、点击图钉图标保持展开（固定后变蓝）和双击唤回 DSH。',
     },
   }),
   notifyWaiting: descriptor({
     type: 'boolean',
     meta: {
       volatile: true, default: true,
-      description: '等待确认或回答时计入提醒并自动浮出，默认开启。',
+      description: '等待确认或回答时计入通知并自动浮出，默认开启。',
     },
   }),
   notifyError: descriptor({
     type: 'boolean',
     meta: {
       volatile: true, default: true,
-      description: '会话出错时计入提醒并自动浮出，默认开启。',
+      description: '会话出错时计入通知并自动浮出，默认开启。',
     },
   }),
   notifyCompleted: descriptor({
     type: 'boolean',
     meta: {
       volatile: true, default: true,
-      description: '会话成功完成一轮任务时计入提醒并自动浮出，默认开启。',
+      description: '会话成功完成一轮任务时计入通知并自动浮出，默认开启。',
     },
   }),
   reminderDuration: descriptor({
@@ -325,6 +325,16 @@ export function apply(ctx, rawConfig) {
     }
   }
 
+  function handleClearNotifications() {
+    try {
+      const cleared = agg.clearReminders();
+      publish();
+      hostLog(`notifications cleared count=${cleared}`);
+    } catch (error) {
+      hostLog(`clear notifications failed: ${error?.message ?? error}`);
+    }
+  }
+
   function startOverlay() {
     if (stopping || suppressed) return;
     const now = Date.now();
@@ -375,6 +385,8 @@ export function apply(ctx, rawConfig) {
           hostLog('overlay reported duplicate instance');
         } else if (msg?.type === 'activate-session') {
           handleOverlayActivation(msg);
+        } else if (msg?.type === 'clear-notifications') {
+          handleClearNotifications();
         } else {
           hostLog(`overlay stdout: unexpected type ${String(msg?.type ?? 'unknown').slice(0, 40)}`);
         }

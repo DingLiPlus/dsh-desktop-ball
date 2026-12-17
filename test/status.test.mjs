@@ -365,3 +365,61 @@ test('buildPanel sorts same-group reminders newest first and ignores malformed r
   assert.equal(result.reminderCount, 2);
   assert.equal(result.runningCount, 1);
 });
+
+test('clearReminders clears every notification kind and leaves running tasks only', () => {
+  const clock = { t: 1000 };
+  const { agg } = make(clock);
+  agg.setStatus('run', 'running');
+  agg.toolStart('run', 'bash');
+  agg.waitStart('waiting', 'approval');
+  clock.t = 2000;
+  agg.setError('error');
+  agg.setStatus('done', 'running');
+  clock.t = 3000;
+  agg.endTurn('done', { kind: 'completed' });
+  agg.setStatus('done', 'idle');
+
+  let panel = buildPanel(agg.view().sessions);
+  assert.equal(panel.reminderCount, 3);
+  assert.equal(panel.runningCount, 1);
+  assert.equal(agg.clearReminders(), 3);
+  assert.equal(agg.clearReminders(), 0);
+
+  panel = buildPanel(agg.view().sessions);
+  assert.equal(panel.reminderCount, 0);
+  assert.equal(panel.runningCount, 1);
+  assert.deepEqual(panel.rows.map(r => [r.id, r.group, r.isRunning]), [['run', 'running', true]]);
+
+  // Clearing the notification does not pretend an unresolved wait/error vanished.
+  assert.equal(agg.snapshot().state, 'waiting');
+  assert.equal(agg.view().sessions.find(r => r.id === 'waiting').reminder, null);
+  assert.equal(agg.view().sessions.find(r => r.id === 'error').reminder, null);
+  assert.equal(agg.view().sessions.find(r => r.id === 'done').reminder, null);
+});
+
+test('cleared waiting and error notifications return only for fresh events', () => {
+  const clock = { t: 1000 };
+  const { agg } = make(clock);
+  agg.waitStart('w', 'question');
+  agg.setError('e');
+  agg.clearReminders();
+  assert.equal(buildPanel(agg.view().sessions).reminderCount, 0);
+
+  clock.t = 2000;
+  agg.waitStart('w', 'approval');
+  clock.t = 3000;
+  agg.setError('e');
+  assert.equal(buildPanel(agg.view().sessions).reminderCount, 2);
+
+  // The older pending wait ending keeps the newly arrived wait visible.
+  agg.waitEnd('w', 'question');
+  assert.notEqual(agg.view().sessions.find(r => r.id === 'w').reminder, null);
+  agg.clearReminders();
+  agg.waitEnd('w', 'approval');
+  assert.equal(agg.view().sessions.find(r => r.id === 'w').reminder, null);
+  // A next run starts a clean notification cycle.
+  agg.setStatus('e', 'running');
+  agg.setStatus('e', 'idle');
+  agg.setError('e');
+  assert.equal(agg.view().sessions.find(r => r.id === 'e').reminder, 'error');
+});

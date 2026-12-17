@@ -39,7 +39,7 @@ function sample(tone) {
         rows: [row('demo-wait-1', '发布前确认：覆盖云端配置并同步更新到 npm', 'waiting', '等待确认', 'waiting', { waitKind: 'approval', at: now - 3000 }), row('demo-run-2', '整理 0.2.0 版本发布说明与变更记录', 'tool', '执行工具', null, { at: now - 8000 }), row('demo-run-1', '审查会话切换桥接实现', 'thinking', '思考中', null, { at: now - 4000 })] };
     case 'error':
       return { ...base, state: 'error', detail: '出错', running: 1, waiting: 0, error: 1, idle: 1, total: 3, activity: { kind: 'error', label: '出错', at: now - 65000 }, runningCount: 1, reminderCount: 2,
-        rows: [row('demo-error-1', '构建 Windows 桌面版安装包', 'error', '出错', 'error', { at: now - 65000 }), row('demo-done-1', '完善液态玻璃提醒浮窗的交互体验', 'completed', '已完成', 'completed', { at: now - 120000 }), row('demo-run-1', '整理 0.2.0 版本发布说明与变更记录', 'thinking', '思考中', null, { at: now - 4000 })] };
+    rows: [row('demo-error-1', '构建 Windows 桌面版安装包', 'error', '出错', 'error', { at: now - 65000 }), row('demo-done-1', '完善液态玻璃通知浮窗的交互体验', 'completed', '已完成', 'completed', { at: now - 120000 }), row('demo-run-1', '整理 0.2.0 版本发布说明与变更记录', 'thinking', '思考中', null, { at: now - 4000 })] };
     default:
       return null;
   }
@@ -52,8 +52,13 @@ const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPol
 });
 
 let ready = false;
+let currentState = null;
 function send(obj) {
   child.stdin.write(JSON.stringify(obj) + '\n');
+}
+function sendState(obj) {
+  currentState = obj;
+  send(obj);
 }
 function sendConfig() {
   send({ type: 'config', size: 50, opacity: 0.6, showBubble: true, reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true, reminderDuration: 10, dshPid: 0 });
@@ -71,8 +76,16 @@ child.stdout.on('data', (chunk) => {
     if (line.includes('"ready"') && !ready) {
       ready = true;
       sendConfig();
-      send(sample('idle'));
+      sendState(sample('idle'));
     }
+    try {
+      const msg = JSON.parse(line);
+      if (msg.type === 'clear-notifications') {
+        const rows = (currentState?.rows || []).filter(row => row && row.reminder === null && row.isRunning === true);
+        console.log('[driver] clear-notifications acknowledged');
+        setTimeout(() => sendState({ ...currentState, rows, runningCount: rows.length, reminderCount: 0 }), 60);
+      }
+    } catch { /* not an overlay JSON message */ }
   }
 });
 child.stderr.setEncoding('utf8');
@@ -98,9 +111,9 @@ const timer = setInterval(() => {
       if (line.startsWith('state ') || line.startsWith('counts ')) {
         const tone = line.split(/\s+/)[1];
         const snap = sample(tone);
-        if (snap) send(snap); else console.log('[driver] unknown tone', tone);
+        if (snap) sendState(snap); else console.log('[driver] unknown tone', tone);
       } else if (line.startsWith('raw ')) {
-        child.stdin.write(line.slice(4) + '\n');
+        sendState(JSON.parse(line.slice(4)));
       } else if (line === 'config') {
         sendConfig();
       } else if (line === 'close') {

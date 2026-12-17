@@ -1,1 +1,1 @@
-![深色液态玻璃 DSH 提醒浮窗：等待回答、已完成与运行中的会话](images/reminder-dark.png)
+![深色液态玻璃 DSH 通知浮窗：蓝底白图钉已固定、垃圾桶清零图标，以及通知与运行中会话](images/reminder-dark.png)
