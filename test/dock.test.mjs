@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const harness = resolve(root, 'test', 'dock-harness.ps1');
 const powershell = process.env.DSH_BALL_POWERSHELL || 'powershell.exe';
+// Dock geometry lives in a Windows PowerShell harness; skip the suite on
+// non-Windows CI runners where powershell.exe does not exist.
+const winOnly = process.platform === 'win32' ? { } : { skip: 'dock geometry needs Windows PowerShell' };
 
 function call(mode, data) {
   const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', harness, '-Mode', mode, '-Data', JSON.stringify(data)], { encoding: 'utf8', timeout: 15000 });
@@ -21,7 +24,7 @@ const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.001
 const wide = { left: 0, top: 0, right: 1920, bottom: 1080 };
 const leftMonitor = { left: -1920, top: 40, right: 0, bottom: 1120 };
 
-test('dock side names normalize to a small canonical vocabulary', () => {
+test('dock side names normalize to a small canonical vocabulary', winOnly, () => {
   const cases = [
     ['', ''], ['left', 'left'], [' RIGHT ', 'right'], ['top', 'top'], ['bottom', 'bottom'],
     ['bottom+right', 'right+bottom'], ['TOP+LEFT', 'left+top'], ['right+bottom', 'right+bottom'],
@@ -31,19 +34,19 @@ test('dock side names normalize to a small canonical vocabulary', () => {
   cases.forEach(([input, expected], index) => assert.equal(results[index].side, expected, input));
 });
 
-test('magnet range scales gently with ball diameter and has release hysteresis', () => {
+test('magnet range scales gently with ball diameter and has release hysteresis', winOnly, () => {
   const cases = [[48, false, 45.6], [50, false, 47.5], [96, false, 91.2], [30, false, 44], [48, true, 63.6]];
   const results = callBatch(cases.map(([size, sticky]) => ({ mode: 'threshold', size, sticky })));
   cases.forEach(([, , expected], index) => near(results[index].value, expected));
 });
 
-test('magnetic hit detects each side from the visible contour, not the transparent window margin', () => {
+test('magnetic hit detects each side from the visible contour, not the transparent window margin', winOnly, () => {
   const cases = [[68, 500, 'left'], [90, 500, ''], [1876, 500, 'right'], [1840, 500, ''], [800, 68, 'top'], [800, 1036, 'bottom']];
   const results = callBatch(cases.map(([centerX, centerY]) => ({ mode: 'hit', centerX, centerY, size: 48, threshold: 45, work: wide })));
   cases.forEach(([, , expected], index) => assert.equal(results[index].side, expected));
 });
 
-test('corners combine two sides and bleed across a monitor work-area boundary', () => {
+test('corners combine two sides and bleed across a monitor work-area boundary', winOnly, () => {
   const cases = [
     [68, 1038, wide, 'left+bottom'], [1876, 40, wide, 'right+top'],
     [-28, 500, leftMonitor, 'right'], [-1900, 500, leftMonitor, 'left'],
@@ -52,7 +55,7 @@ test('corners combine two sides and bleed across a monitor work-area boundary', 
   cases.forEach(([, , , expected], index) => assert.equal(results[index].side, expected));
 });
 
-test('docking pins the visible contour to left, right, top and bottom with a four-DIP breathing gap', () => {
+test('docking pins the visible contour to left, right, top and bottom with a four-DIP breathing gap', winOnly, () => {
   const base = { centerX: 960, centerY: 540, size: 48, windowSize: 96, work: wide, gap: 4 };
   const [left, right, top, bottom] = callBatch(['left', 'right', 'top', 'bottom'].map((side) => ({ ...base, mode: 'position', side })));
   near(left.x, -20); near(left.y, 492);
@@ -61,7 +64,7 @@ test('docking pins the visible contour to left, right, top and bottom with a fou
   near(bottom.x, 912); near(bottom.y, 1004);
 });
 
-test('corner docks pin both axes and the free axis stays on the monitor work area', () => {
+test('corner docks pin both axes and the free axis stays on the monitor work area', winOnly, () => {
   const base = { centerY: 540, size: 48, windowSize: 96, work: wide, gap: 4 };
   const [bottomRight, topLeft, rightLow] = callBatch([
     { ...base, mode: 'position', centerX: 1900, side: 'bottom+right' },
@@ -73,7 +76,7 @@ test('corner docks pin both axes and the free axis stays on the monitor work are
   near(rightLow.x, 1844); near(rightLow.y, 1004);
 });
 
-test('saved dock geometry can be recomputed on the secondary monitor and after size changes', () => {
+test('saved dock geometry can be recomputed on the secondary monitor and after size changes', winOnly, () => {
   const base = { centerX: -100, centerY: 500, size: 48, windowSize: 96, work: leftMonitor, gap: 4 };
   const [right, larger, unknown] = callBatch([
     { ...base, mode: 'position', side: 'right' },
@@ -85,7 +88,7 @@ test('saved dock geometry can be recomputed on the secondary monitor and after s
   assert.equal(unknown, null);
 });
 
-test('ghost badge hover target covers the badge and a small forgiving margin', () => {
+test('ghost badge hover target covers the badge and a small forgiving margin', winOnly, () => {
   const bounds = { left: 2002, top: 1100, width: 28, height: 26.3 };
   const cases = [
     [2016, 1113.15, bounds, 4, true],
@@ -101,7 +104,7 @@ test('ghost badge hover target covers the badge and a small forgiving margin', (
   cases.forEach(([, , , , expected], index) => assert.equal(results[index].hit, expected, `case ${index}`));
 });
 
-test('top edge can carry the rail; corners pick the nearer edge and bottom stays free', () => {
+test('top edge can carry the rail; corners pick the nearer edge and bottom stays free', winOnly, () => {
   const cases = [
     [{ xSide: '', ySide: 'top', topGap: 12 }, 'top'],
     [{ xSide: 'right', ySide: 'bottom', rightGap: 5 }, 'right'],
