@@ -390,11 +390,70 @@ test('clearReminders clears every notification kind and leaves running tasks onl
   assert.equal(panel.runningCount, 1);
   assert.deepEqual(panel.rows.map(r => [r.id, r.group, r.isRunning]), [['run', 'running', true]]);
 
-  // Clearing the notification does not pretend an unresolved wait/error vanished.
+  // Clearing does not pretend an unresolved wait vanished.
   assert.equal(agg.snapshot().state, 'waiting');
+  assert.equal(agg.snapshot().error, 0, 'cleared error no longer counts toward the ball');
   assert.equal(agg.view().sessions.find(r => r.id === 'waiting').reminder, null);
   assert.equal(agg.view().sessions.find(r => r.id === 'error').reminder, null);
+  assert.notEqual(agg.view().sessions.find(r => r.id === 'error').tone, 'error');
   assert.equal(agg.view().sessions.find(r => r.id === 'done').reminder, null);
+});
+
+test('clearing an old error lets a new running task drive the ball again', () => {
+  const clock = { t: 1000 };
+  const { agg } = make(clock);
+  agg.setStatus('failed', 'running');
+  clock.t = 2000;
+  agg.endTurn('failed', { kind: 'error' });
+  agg.setStatus('failed', 'idle');
+
+  // A different session is already running while the failed one stays sticky.
+  clock.t = 3000;
+  agg.setStatus('next', 'running');
+  agg.toolStart('next', 'bash');
+  assert.equal(agg.snapshot().state, 'error', 'un-dismissed error still wins priority');
+
+  assert.equal(agg.clearReminders(), 1);
+  const snap = agg.snapshot();
+  assert.equal(snap.state, 'running');
+  assert.equal(snap.tone, 'tool');
+  assert.equal(snap.detail, LABELS.tool);
+  assert.deepEqual([snap.running, snap.waiting, snap.error], [1, 0, 0]);
+  const failed = agg.view().sessions.find(r => r.id === 'failed');
+  assert.equal(failed.tone, 'idle', 'cleared failed session is no longer shown as red');
+  assert.equal(failed.reminder, null);
+  assert.equal(agg.inspect('failed').error, false);
+  assert.deepEqual(buildPanel(agg.view().sessions).rows.map(r => r.id), ['next']);
+
+  // Unrelated events or another clear must not resurrect the dismissed error.
+  agg.toolEnd('next');
+  agg.setStatus('next', 'idle');
+  assert.equal(agg.snapshot().state, 'idle');
+  assert.equal(agg.snapshot().tone, 'idle');
+  assert.equal(agg.clearReminders(), 0);
+
+  // Only a genuinely fresh error turns the ball red again, with its new time.
+  clock.t = 4000;
+  agg.endTurn('failed', { kind: 'error' });
+  assert.equal(agg.snapshot().state, 'error');
+  assert.equal(agg.snapshot().tone, 'error');
+  assert.equal(agg.view().sessions.find(r => r.id === 'failed').reminder, 'error');
+  assert.equal(agg.view().sessions.find(r => r.id === 'failed').at, 4000);
+});
+
+test('clearing the only error returns the ball to idle and a new run still works', () => {
+  const { agg } = make();
+  agg.ensure('only');
+  agg.endTurn('only', { kind: 'error' });
+  assert.equal(agg.snapshot().state, 'error');
+  assert.equal(agg.clearReminders(), 1);
+  assert.equal(agg.snapshot().state, 'idle');
+  assert.equal(agg.snapshot().tone, 'idle');
+  assert.equal(agg.view().sessions.find(r => r.id === 'only').tone, 'idle');
+  assert.equal(agg.clearReminders(), 0);
+  agg.setStatus('only', 'running');
+  assert.equal(agg.snapshot().state, 'running');
+  assert.equal(agg.snapshot().tone, 'thinking');
 });
 
 test('cleared waiting and error notifications return only for fresh events', () => {

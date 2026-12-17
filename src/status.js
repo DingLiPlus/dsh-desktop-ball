@@ -56,7 +56,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     if (s === undefined) {
       const t = now();
       s = {
-        status: 'idle', tools: 0, waiting: 0, waitKinds: [], waitMuted: false, error: false, errorAt: 0, errorMuted: false,
+        status: 'idle', tools: 0, waiting: 0, waitKinds: [], waitMuted: false, error: false, errorAt: 0,
         completedAt: 0, completedUnread: false, subagents: new Set(), lastTool: null,
         title: '', createdAt: 0, updatedAt: t, runningAt: 0,
       };
@@ -105,7 +105,6 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       s.status = 'running';
       s.error = false;
       s.errorAt = 0;
-      s.errorMuted = false;
       s.completedUnread = false;
       s.completedAt = 0;
       if (!wasRunning) { s.runningAt = t; s.updatedAt = t; }
@@ -178,7 +177,6 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     const s = slot(id);
     const t = now();
     s.error = true;
-    s.errorMuted = false;
     if (!s.errorAt) s.errorAt = t;
     s.updatedAt = t;
     touch('error', LABELS.error);
@@ -208,14 +206,10 @@ export function createAggregator({ now = () => Date.now() } = {}) {
         if (!s.errorAt) s.errorAt = t;
         touch('error', LABELS.error);
       }
-      // A fresh failed turn boundary is a new notification even when the
-      // previous sticky error was already cleared from the list.
-      s.errorMuted = false;
       s.updatedAt = t;
     } else if (kind === 'completed') {
       s.error = false;
       s.errorAt = 0;
-      s.errorMuted = false;
       s.completedAt = t;
       s.completedUnread = true;
       s.updatedAt = t;
@@ -241,14 +235,20 @@ export function createAggregator({ now = () => Date.now() } = {}) {
   /**
    * Dismiss every notification currently represented in the panel. Clearing
    * is not acknowledgement of the underlying task state: a still-pending wait
-   * or sticky error remains visible on the ball, and a later wait/error event
-   * (or a new run with a new completion) produces a new notification.
+   * remains visible on the ball, and a later wait/error event (or a new run
+   * with a new completion) produces a new notification.
+   *
+   * Errors are different from waits: an error has no completion event of its
+   * own and is otherwise sticky until that same session starts another run.
+   * An old failed session that never runs again must not pin the whole ball
+   * red after the user dismisses its notification, so clearing drops the
+   * error display state as well. The real DSH session is never modified.
    */
   function clearReminders() {
     let cleared = 0;
     for (const s of sessions.values()) {
       if (s.waiting > 0 && !s.waitMuted) { s.waitMuted = true; cleared += 1; }
-      if (s.error && !s.errorMuted) { s.errorMuted = true; cleared += 1; }
+      if (s.error) { s.error = false; s.errorAt = 0; cleared += 1; }
       if (s.completedUnread) { s.completedUnread = false; cleared += 1; }
     }
     return cleared;
@@ -364,7 +364,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
         at = s.updatedAt;
       } else if (st === 'error') {
         tone = 'error';
-        reminder = s.errorMuted ? null : 'error';
+        reminder = 'error';
         label = LABELS.error;
         at = s.errorAt || s.updatedAt;
       } else if (s.completedUnread) {
