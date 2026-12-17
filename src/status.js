@@ -234,14 +234,24 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     }
   }
 
-  /** User opened this session from the overlay: acknowledge completion only. */
+  /**
+   * User opened this session from the overlay: acknowledge its completion
+   * reminder and drop that session's sticky error display — the user has
+   * seen the failure by opening it, so it must not pin the ball red until
+   * an unlikely re-run. This mirrors clearReminders() scoped to one session.
+   * A still-pending wait keeps its reminder: opening the conversation is
+   * not an answer to the prompt. A later failure re-reminds as a fresh event.
+   */
   function acknowledge(id) {
     if (!cleanId(id)) return false;
     const s = sessions.get(id);
-    if (s === undefined || !s.completedUnread) return false;
-    s.completedUnread = false;
-    s.updatedAt = now();
-    return true;
+    if (s === undefined) return false;
+    const t = now();
+    let changed = false;
+    if (s.completedUnread) { s.completedUnread = false; changed = true; }
+    if (s.error) { s.error = false; s.errorAt = 0; changed = true; }
+    if (changed) s.updatedAt = t;
+    return changed;
   }
 
   /**

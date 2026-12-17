@@ -264,7 +264,7 @@ test('an error turn reason is recorded even if agent/error was not observed', ()
   assert.ok(!JSON.stringify(agg.view()).includes('private failure'));
 });
 
-test('acknowledge clears only an unread completion and leaves errors/waiting intact', () => {
+test('acknowledge clears the completion reminder and sticky error, leaves a pending wait', () => {
   const { agg } = make();
   agg.setStatus('a', 'running');
   agg.endTurn('a', { kind: 'completed' });
@@ -279,8 +279,29 @@ test('acknowledge clears only an unread completion and leaves errors/waiting int
   agg.waitEnd('b', 'approval');
   agg.endTurn('b', { kind: 'error' });
   agg.setStatus('b', 'idle');
+  assert.equal(agg.acknowledge('b'), true);
+  const cleared = agg.view().sessions.find(r => r.id === 'b');
+  assert.equal(cleared.reminder, null);
+  assert.equal(cleared.state, 'idle');
+  assert.equal(agg.snapshot().error, 0);
   assert.equal(agg.acknowledge('b'), false);
+  // A later failure in the same session reminds again as a fresh event.
+  agg.setError('b');
   assert.equal(agg.view().sessions.find(r => r.id === 'b').reminder, 'error');
+  assert.equal(agg.snapshot().state, 'error');
+  assert.equal(agg.acknowledge('b'), true);
+  // Opening the session also answers the notification while a prompt is
+  // still pending: the wait stays visible, only the error display drops.
+  agg.setStatus('d', 'running');
+  agg.endTurn('d', { kind: 'error' });
+  agg.setStatus('d', 'idle');
+  agg.waitStart('d', 'question');
+  assert.equal(agg.view().sessions.find(r => r.id === 'd').reminder, 'waiting');
+  assert.equal(agg.acknowledge('d'), true);
+  assert.equal(agg.view().sessions.find(r => r.id === 'd').reminder, 'waiting');
+  agg.waitEnd('d', 'question');
+  assert.equal(agg.view().sessions.find(r => r.id === 'd').reminder, null);
+  assert.equal(agg.snapshot().error, 0);
 });
 
 test('wait kinds label approval, question and generic waits without losing balance', () => {
