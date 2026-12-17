@@ -63,8 +63,8 @@ function sendState(obj) {
     ? { ...obj, badgeText: formatBadgeCount(obj.reminderCount) }
     : obj);
 }
-function sendConfig(showCount = true) {
-  send({ type: 'config', size: 50, opacity: 0.6, showCount, showBubble: true, reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true, reminderDuration: 10, dshPid: 0 });
+function sendConfig(showCount = true, edgeSnap = true, reminderEnabled = true) {
+  send({ type: 'config', size: 50, opacity: 0.6, showCount, showBubble: true, edgeSnap, reminderEnabled, notifyWaiting: true, notifyError: true, notifyCompleted: true, reminderDuration: 10, dshPid: 0 });
 }
 let outBuf = '';
 child.stdout.setEncoding('utf8');
@@ -87,6 +87,42 @@ child.stdout.on('data', (chunk) => {
         const rows = (currentState?.rows || []).filter(row => row && row.reminder === null && row.isRunning === true);
         console.log('[driver] clear-notifications acknowledged');
         setTimeout(() => sendState({ ...currentState, rows, runningCount: rows.length, reminderCount: 0 }), 60);
+      } else if (msg.type === 'activate-session' && typeof msg.id === 'string') {
+        // Mirror the fixed host: a successful open acknowledges the completion
+        // reminder and drops that session's sticky error display, while a
+        // still-pending wait keeps its reminder. Then publish a new snapshot.
+        const rows = (currentState?.rows || []).map((row) => {
+          if (!row || row.id !== msg.id) return row;
+          if (row.reminder !== 'error' && row.reminder !== 'completed') return row;
+          return { ...row, reminder: null, state: 'idle', tone: 'idle', label: '空闲', isRunning: false };
+        });
+        const reminderRows = rows.filter((row) => row && row.reminder);
+        const errorCount = rows.filter((row) => row && row.reminder === 'error').length;
+        const waitingCount = rows.filter((row) => row && row.reminder === 'waiting').length;
+        const runningRows = rows.filter((row) => row && row.isRunning);
+        let tone = 'idle';
+        let detail = '空闲';
+        if (errorCount > 0) { tone = 'error'; detail = '出错'; }
+        else if (waitingCount > 0) { tone = 'waiting'; detail = '等待你处理'; }
+        else if (runningRows.length > 0) {
+          tone = runningRows[0].tone || 'thinking';
+          detail = runningRows[0].label || '任务运行中';
+        }
+        console.log('[driver] activate-session acknowledged id=' + msg.id);
+        setTimeout(() => {
+          sendState({
+            ...currentState, tone, state: tone === 'idle' ? 'idle' : tone, detail,
+            running: runningRows.length, waiting: waitingCount, error: errorCount,
+            idle: Math.max(0, (currentState?.total ?? rows.length) - runningRows.length - reminderRows.length),
+            total: currentState?.total ?? rows.length,
+            activity: errorCount > 0 ? { kind: 'error', label: '出错', at: Date.now() - 8000 }
+              : waitingCount > 0 ? { kind: 'wait', label: '等待你处理', at: Date.now() - 8000 }
+              : runningRows.length > 0 ? { kind: runningRows[0].tone === 'tool' ? 'tool' : runningRows[0].tone === 'subagent' ? 'subagent' : 'thinking', label: detail, at: Date.now() - 8000 }
+              : null,
+            rows, runningCount: runningRows.length, reminderCount: reminderRows.length,
+          });
+          send({ type: 'activation-result', requestId: msg.requestId, ok: true });
+        }, 60);
       }
     } catch { /* not an overlay JSON message */ }
   }
@@ -121,6 +157,10 @@ const timer = setInterval(() => {
         sendConfig();
       } else if (line === 'showcount off' || line === 'showcount on') {
         sendConfig(line.endsWith('on'));
+      } else if (line === 'edgesnap off' || line === 'edgesnap on') {
+        sendConfig(true, line.endsWith('on'));
+      } else if (line === 'reminder off' || line === 'reminder on') {
+        sendConfig(true, true, line.endsWith('on'));
       } else if (line === 'close') {
         console.log('[driver] closing stdin');
         child.stdin.end();

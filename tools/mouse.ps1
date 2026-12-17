@@ -61,6 +61,32 @@ switch ($Action) {
     Start-Sleep -Milliseconds 150
     [TestMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
   }
+  'dragstart' {
+    # Leaves the primary button held after moving to X2,Y2 so another step can
+    # capture the live drag preview. Always finish with -Action mouseup.
+    [TestMouse]::SetCursorPos($X, $Y) | Out-Null
+    Start-Sleep -Milliseconds 200
+    [TestMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 120
+    # Cross the drag threshold in a tiny first step, as a real pointer would,
+    # so WPF DragMove keeps the grab offset from the ball centre.
+    $dx = $X2 - $X
+    $dy = $Y2 - $Y
+    if ([Math]::Abs($dx) -ge [Math]::Abs($dy)) { $sx = [Math]::Sign($dx) * 8; $sy = 0 } else { $sx = 0; $sy = [Math]::Sign($dy) * 8 }
+    [TestMouse]::SetCursorPos(($X + $sx), ($Y + $sy)) | Out-Null
+    Start-Sleep -Milliseconds 60
+    $steps = 22
+    for ($i = 1; $i -le $steps; $i++) {
+      $nx = [int]($X + $sx + ($X2 - $X - $sx) * $i / $steps)
+      $ny = [int]($Y + $sy + ($Y2 - $Y - $sy) * $i / $steps)
+      [TestMouse]::SetCursorPos($nx, $ny) | Out-Null
+      Start-Sleep -Milliseconds 32
+    }
+    if ($HoldMs -gt 0) { Start-Sleep -Milliseconds $HoldMs }
+  }
+  'mouseup' {
+    [TestMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+  }
   'wheel' {
     [TestMouse]::SetCursorPos($X, $Y) | Out-Null
     [TestMouse]::mouse_event(0x0800, 0, 0, [uint32]$HoldMs, [UIntPtr]::Zero)

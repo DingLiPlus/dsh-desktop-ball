@@ -49,7 +49,7 @@ function readConfigValue(value) {
   return value;
 }
 
-function normalizeConfig(raw) {
+export function normalizeConfig(raw) {
   const cfg = raw !== null && typeof raw === 'object' ? raw : {};
   const showBubble = readConfigValue(cfg.showBubble);
   const bool = (value, fallback) => {
@@ -63,6 +63,7 @@ function normalizeConfig(raw) {
     opacity: clamp(readConfigValue(cfg.opacity), 0.3, 1, 0.6),
     showCount: bool(cfg.showCount, true),
     showBubble: showBubble === undefined ? true : Boolean(showBubble),
+    edgeSnap: bool(cfg.edgeSnap, true),
     reminderEnabled: bool(cfg.reminderEnabled, true),
     notifyWaiting: bool(cfg.notifyWaiting, true),
     notifyError: bool(cfg.notifyError, true),
@@ -127,14 +128,21 @@ const CONFIG_DICT = {
     type: 'boolean',
     meta: {
       volatile: true, default: true,
-      description: '是否在悬浮球右上角只显示通知数量（运行中任务不计入），默认开启；通知数为 0 时自动隐藏。',
+      description: '是否显示通知数量（运行中任务不计入），默认开启。悬浮球在右上角显示；靠边收成细条后，改为在朝屏幕内侧的一边显示透明底徽标：空心胶囊细描边、内部完全透明，白字保持直立并沿细条方向排列，只显示数字（如「2」；左右侧条逐位竖排，顶部横条横向排列），以深色投影保持清晰、不随透明度变淡。通知数为 0 时隐藏，超过 99 显示 99+；悬停展开浮窗时数量直接显示在浮窗中，徽标暂时让位。',
     },
   }),
   showBubble: descriptor({
     type: 'boolean',
     meta: {
       volatile: true, default: true,
-      description: '鼠标悬停在球上时是否显示状态气泡，默认开启。',
+      description: '鼠标悬停在悬浮球、贴边竖条或旁边的透明底数字徽标上时是否显示可点击的通知浮窗，默认开启；徽标本身保持鼠标穿透。关闭后仍可单击打开、双击唤回及使用右键菜单。',
+    },
+  }),
+  edgeSnap: descriptor({
+    type: 'boolean',
+    meta: {
+      volatile: true, default: true,
+      description: '将悬浮球拖近屏幕左边缘、右边缘或顶部边缘时是否吸附并收成极细的液态玻璃条（左右为竖条、顶部为横条），默认开启；拖动细条离开边缘可恢复为悬浮球。',
     },
   }),
   reminderEnabled: descriptor({
@@ -192,6 +200,7 @@ Config['~standard'] = {
           opacity: makeVolatile(plain.opacity),
           showCount: makeVolatile(plain.showCount),
           showBubble: makeVolatile(plain.showBubble),
+          edgeSnap: makeVolatile(plain.edgeSnap),
           reminderEnabled: makeVolatile(plain.reminderEnabled),
           notifyWaiting: makeVolatile(plain.notifyWaiting),
           notifyError: makeVolatile(plain.notifyError),
@@ -351,8 +360,9 @@ export function apply(ctx, rawConfig) {
     pendingActivations.delete(value.requestId);
     clearTimeout(pending.timer);
     if (value.ok) {
-      // Opening the conversation acknowledges a completion reminder only;
-      // waiting prompts and errors stay until their underlying cause clears.
+      // Opening the conversation acknowledges the completion reminder and
+      // drops that session's sticky error display (the user has seen it by
+      // opening it). A still-pending wait keeps its reminder until answered.
       try { agg.acknowledge(pending.id); } catch { /* ignore */ }
       publish();
       hostLog('activation acknowledged by client');
@@ -621,7 +631,7 @@ export function apply(ctx, rawConfig) {
       const next = normalizeConfig(rawLive);
       if (JSON.stringify(next) === JSON.stringify(live)) return;
       live = next;
-      hostLog(`config live update size=${live.size} opacity=${live.opacity} showCount=${live.showCount} showBubble=${live.showBubble} reminderEnabled=${live.reminderEnabled} notifyWaiting=${live.notifyWaiting} notifyError=${live.notifyError} notifyCompleted=${live.notifyCompleted} reminderDuration=${live.reminderDuration}`);
+      hostLog(`config live update size=${live.size} opacity=${live.opacity} showCount=${live.showCount} showBubble=${live.showBubble} edgeSnap=${live.edgeSnap} reminderEnabled=${live.reminderEnabled} notifyWaiting=${live.notifyWaiting} notifyError=${live.notifyError} notifyCompleted=${live.notifyCompleted} reminderDuration=${live.reminderDuration}`);
       sendLine(child, configLine());
       publish();
     } catch (error) {

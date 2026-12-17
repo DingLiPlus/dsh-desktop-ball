@@ -23,8 +23,13 @@ public static class DshBallNative {
     [DllImport("user32.dll", SetLastError = true)] public static extern bool SetProcessDPIAware();
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L; public int T; public int R; public int B; }
+    [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public uint cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Auto)] public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+    [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+    [DllImport("user32.dll", SetLastError = true)] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     public static bool CursorInWindow(IntPtr hWnd) {
         RECT r;
         if (!GetWindowRect(hWnd, out r)) return false;
@@ -124,6 +129,7 @@ $StateDir = Join-Path $env:USERPROFILE '.dsh\desktop-ball'
 $StateFile = Join-Path $StateDir 'state.json'
 $LogFile = Join-Path $StateDir 'overlay.log'
 $UiFile = Join-Path $ScriptDir 'ui\zh.json'
+. (Join-Path $ScriptDir 'dock.ps1')
 
 if (-not (Test-Path -LiteralPath $StateDir)) {
     New-Item -ItemType Directory -Force -Path $StateDir | Out-Null
@@ -178,7 +184,12 @@ try {
     $script:saved = $null
     if (Test-Path -LiteralPath $StateFile) {
         $j = [System.IO.File]::ReadAllText($StateFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-        if ((Test-Number $j.x) -and (Test-Number $j.y)) { $script:saved = @{ x = [double]$j.x; y = [double]$j.y } }
+        if ((Test-Number $j.x) -and (Test-Number $j.y)) {
+            $savedDock = ''
+            if ($null -ne $j.dock) { $savedDock = Normalize-DockSide ([string]$j.dock) }
+            $savedCollapsed = ($j.collapsed -eq $true)
+            $script:saved = @{ x = [double]$j.x; y = [double]$j.y; dock = $savedDock; collapsed = $savedCollapsed }
+        }
     }
 } catch {
     Write-Log "cannot read state file: $($_.Exception.Message)"
@@ -190,6 +201,7 @@ $script:size = 50
 $script:opacityValue = 0.6
 $script:showCount = $true
 $script:showBubble = $true
+$script:edgeSnap = $true
 $script:reminderEnabled = $true
 $script:notifyWaiting = $true
 $script:notifyError = $true
@@ -200,6 +212,7 @@ $script:pad = 12
 $script:margin = 16
 $script:gap = 10
 $script:panelPad = 24
+$script:panelRailPad = 10
 $script:panelWidth = 352
 $script:panelCardHeight = 300
 $script:overflowTotal = 0
@@ -230,6 +243,28 @@ $script:pollTimer = $null
 $script:previewTimer = $null
 $script:singleTimer = $null
 $script:activationTimer = $null
+$script:dockTimer = $null
+$script:snapTimer = $null
+$script:guideHideTimer = $null
+$script:positionLocked = $false
+$script:dragging = $false
+$script:dockSide = ''
+$script:dockPreviewSide = ''
+$script:dockGuideShown = $false
+$script:snapAnim = $null
+$script:barAnim = $null
+$script:barTimer = $null
+$script:collapsed = $false
+$script:barW = 21.0
+$script:barH = 70.0
+$script:barDockGap = 3.0
+$script:barHitHalfW = 30.0
+$script:barHorizontal = $false
+$script:lastBarBadgeShown = $null
+$script:barTone = ''
+$script:barWork = $null
+$script:labelShown = $false
+$script:dockBadgeRect = $null
 $script:lastActivityText = ''
 $script:previewLeaveSince = [DateTime]::MinValue
 $script:panelTheme = 'light'
@@ -282,10 +317,58 @@ $xaml = @'
     <LinearGradientBrush x:Key="RimBrush" StartPoint="0.12,0.08" EndPoint="0.88,0.95">
       <GradientStop Color="#E6FFFFFF" Offset="0"/><GradientStop Color="#33E0F2FF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/>
     </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushIdle" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#F0ECF5FD" Offset="0"/><GradientStop Color="#E0BED2E8" Offset="0.11"/><GradientStop Color="#D185A0C4" Offset="0.27"/>
+      <GradientStop Color="#DB546F98" Offset="0.46"/><GradientStop Color="#E836517A" Offset="0.67"/><GradientStop Color="#F227446C" Offset="0.86"/><GradientStop Color="#F21A2E52" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushIdleSolid" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#FFECF5FD" Offset="0"/><GradientStop Color="#FFD4E6FA" Offset="0.11"/><GradientStop Color="#FFA8C4E8" Offset="0.27"/>
+      <GradientStop Color="#FF6D8CBA" Offset="0.46"/><GradientStop Color="#FF486A9C" Offset="0.67"/><GradientStop Color="#FF2F4E7A" Offset="0.86"/><GradientStop Color="#FF1D3356" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushThinking" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#F0EBFCFF" Offset="0"/><GradientStop Color="#E69FE8FF" Offset="0.10"/><GradientStop Color="#D94BB0FF" Offset="0.25"/>
+      <GradientStop Color="#EB2476F2" Offset="0.45"/><GradientStop Color="#F01650BC" Offset="0.65"/><GradientStop Color="#F00E3288" Offset="0.84"/><GradientStop Color="#F309225A" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushThinkingSolid" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#FFEDFCFF" Offset="0"/><GradientStop Color="#FFA8ECFF" Offset="0.10"/><GradientStop Color="#FF58B9FF" Offset="0.25"/>
+      <GradientStop Color="#FF2479F5" Offset="0.45"/><GradientStop Color="#FF1452C2" Offset="0.65"/><GradientStop Color="#FF0C318A" Offset="0.84"/><GradientStop Color="#FF071F57" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushTool" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#F0E6FFFC" Offset="0"/><GradientStop Color="#E695FFF2" Offset="0.10"/><GradientStop Color="#D932EFDC" Offset="0.25"/>
+      <GradientStop Color="#EB0FC5C6" Offset="0.45"/><GradientStop Color="#F0098F9F" Offset="0.65"/><GradientStop Color="#F006607D" Offset="0.84"/><GradientStop Color="#F0043E5E" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushToolSolid" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#FFE6FFFC" Offset="0"/><GradientStop Color="#FF95FFF2" Offset="0.10"/><GradientStop Color="#FF32EFDC" Offset="0.25"/>
+      <GradientStop Color="#FF0FC5C6" Offset="0.45"/><GradientStop Color="#FF098F9F" Offset="0.65"/><GradientStop Color="#FF06607D" Offset="0.84"/><GradientStop Color="#FF043E5E" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushSubagent" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#F0F5EEFF" Offset="0"/><GradientStop Color="#E6DDD0FF" Offset="0.10"/><GradientStop Color="#D9A98CFF" Offset="0.25"/>
+      <GradientStop Color="#EB8058F5" Offset="0.45"/><GradientStop Color="#F05433D9" Offset="0.65"/><GradientStop Color="#F03720A8" Offset="0.84"/><GradientStop Color="#F0251684" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushSubagentSolid" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#FFF5EEFF" Offset="0"/><GradientStop Color="#FFDDD0FF" Offset="0.10"/><GradientStop Color="#FFA98CFF" Offset="0.25"/>
+      <GradientStop Color="#FF8058F5" Offset="0.45"/><GradientStop Color="#FF5433D9" Offset="0.65"/><GradientStop Color="#FF3720A8" Offset="0.84"/><GradientStop Color="#FF251684" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushWaiting" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#F0FFF8E8" Offset="0"/><GradientStop Color="#E6FFE7B0" Offset="0.10"/><GradientStop Color="#D9FFC352" Offset="0.25"/>
+      <GradientStop Color="#EBFF9D1F" Offset="0.45"/><GradientStop Color="#F0F2790D" Offset="0.65"/><GradientStop Color="#F0DA5609" Offset="0.84"/><GradientStop Color="#F0A53407" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushWaitingSolid" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#FFFFF8E8" Offset="0"/><GradientStop Color="#FFFFE7B0" Offset="0.10"/><GradientStop Color="#FFFFC352" Offset="0.25"/>
+      <GradientStop Color="#FFFF9D1F" Offset="0.45"/><GradientStop Color="#FFF2790D" Offset="0.65"/><GradientStop Color="#FFDA5609" Offset="0.84"/><GradientStop Color="#FFA53407" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushError" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#F0FFF0EB" Offset="0"/><GradientStop Color="#E6FFD3CB" Offset="0.10"/><GradientStop Color="#D9FFA6A0" Offset="0.25"/>
+      <GradientStop Color="#EBF76069" Offset="0.45"/><GradientStop Color="#F0D93645" Offset="0.65"/><GradientStop Color="#F09F2030" Offset="0.84"/><GradientStop Color="#F06F1424" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="BarBrushErrorSolid" StartPoint="0.12,0" EndPoint="0.88,1">
+      <GradientStop Color="#FFFFF0EB" Offset="0"/><GradientStop Color="#FFFFD3CB" Offset="0.10"/><GradientStop Color="#FFFFA6A0" Offset="0.25"/>
+      <GradientStop Color="#FFF76069" Offset="0.45"/><GradientStop Color="#FFD93645" Offset="0.65"/><GradientStop Color="#FF9F2030" Offset="0.84"/><GradientStop Color="#FF6F1424" Offset="1"/>
+    </LinearGradientBrush>
   </Window.Resources>
   <Canvas x:Name="Root" Background="{x:Null}">
     <Grid x:Name="BallHost" Background="{x:Null}">
-      <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="HoverScale"/><ScaleTransform x:Name="BreathScale"/><TranslateTransform x:Name="Shake"/></TransformGroup></Grid.RenderTransform>
+      <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="HoverScale"/><ScaleTransform x:Name="BreathScale"/><ScaleTransform x:Name="DockSquashScale"/><TranslateTransform x:Name="Shake"/></TransformGroup></Grid.RenderTransform>
       <Grid x:Name="GlassVisual">
       <Ellipse x:Name="Ball" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{StaticResource BallBrushActive}">
         <Ellipse.Effect><DropShadowEffect Color="#3AA8FF" BlurRadius="26" ShadowDepth="0" Opacity="0.6"/></Ellipse.Effect>
@@ -337,6 +420,133 @@ $xaml = @'
       </Border>
       <Ellipse x:Name="HitBall" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="Transparent" Cursor="SizeAll"/>
     </Grid>
+    <Canvas x:Name="BarHost" Width="8" Height="76" Visibility="Collapsed" Background="Transparent">
+      <Canvas.RenderTransform><TransformGroup><ScaleTransform x:Name="BarMorphScale"/><ScaleTransform x:Name="BarHoverScale"/></TransformGroup></Canvas.RenderTransform>
+      <Canvas x:Name="BarGlassVisual" Width="8" Height="76" Opacity="0.6">
+        <Canvas.RenderTransform><RotateTransform x:Name="BarGlassRotate" Angle="0" CenterX="4" CenterY="38"/></Canvas.RenderTransform>
+        <Border x:Name="BarBody" Width="8" Height="76" CornerRadius="4" Background="{StaticResource BarBrushIdle}">
+          <Border.Effect><DropShadowEffect x:Name="BarShadow" Color="#6C8DC2" BlurRadius="14" ShadowDepth="0" Opacity="0.5"/></Border.Effect>
+        </Border>
+        <Canvas x:Name="BarGloss" Width="8" Height="76" ClipToBounds="True">
+          <Ellipse x:Name="BarTopGlint" Canvas.Left="1.7" Canvas.Top="1.5" Width="4.6" Height="22">
+            <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#CCFFFFFF" Offset="0"/><GradientStop Color="#40FFFFFF" Offset="0.55"/><GradientStop Color="#00FFFFFF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+            <Ellipse.RenderTransform><RotateTransform Angle="-8" CenterX="2.3" CenterY="11"/></Ellipse.RenderTransform>
+          </Ellipse>
+          <Border x:Name="BarSideLight" Canvas.Left="1.8" Canvas.Top="10" Width="1.4" Height="35" CornerRadius="0.7" Opacity="0.8">
+            <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00FFFFFF" Offset="0"/><GradientStop Color="#D9FFFFFF" Offset="0.28"/><GradientStop Color="#66FFFFFF" Offset="0.7"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Border.Background>
+          </Border>
+          <Ellipse x:Name="BarBottomCaustic" Canvas.Left="1.6" Canvas.Top="55" Width="4.8" Height="16.5" Opacity="0.62">
+            <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#AAF4FAFF" Offset="0"/><GradientStop Color="#00D8ECFF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+          </Ellipse>
+          <Border x:Name="BarFlow" Canvas.Left="1.7" Canvas.Top="0" Width="4.6" Height="27" CornerRadius="2.3" Opacity="0.0" IsHitTestVisible="False">
+            <Border.RenderTransform><TranslateTransform x:Name="BarFlowShift"/></Border.RenderTransform>
+          </Border>
+        </Canvas>
+        <Border x:Name="BarRim" Width="8" Height="76" CornerRadius="4" BorderThickness="0.9" IsHitTestVisible="False">
+          <Border.BorderBrush><LinearGradientBrush StartPoint="0.1,0" EndPoint="0.9,1"><GradientStop Color="#F2FFFFFF" Offset="0"/><GradientStop Color="#66E0F4FF" Offset="0.5"/><GradientStop Color="#22FFFFFF" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
+        </Border>
+      </Canvas>
+      <Border x:Name="BarHit" Canvas.Left="-27" Canvas.Top="-8" Width="62" Height="92" Background="Transparent" Cursor="SizeAll"/>
+    </Canvas>
+  </Canvas>
+</Window>
+'@
+
+# ---------------------------------------------------------------- dock counter label XAML
+# A separate click-through topmost surface carries the transparent side badge.
+# A separate window lets the label extend inward beyond the ball's compact
+# window bounds on either edge without changing any drag geometry.
+$labelXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DSH Desktop Ball Dock Label" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" Focusable="False" IsHitTestVisible="False"
+        ResizeMode="NoResize" WindowStartupLocation="Manual" SizeToContent="Manual"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Canvas x:Name="DockLabelCanvas" Background="Transparent" IsHitTestVisible="False">
+    <Border x:Name="DockBadgeRing" Width="28" Height="75" Canvas.Left="8" Canvas.Top="8"
+            Background="Transparent" BorderThickness="1" IsHitTestVisible="False"
+            UseLayoutRounding="True" SnapsToDevicePixels="True">
+      <Border.BorderBrush>
+        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+          <GradientStop Color="#F2FFFFFF" Offset="0"/>
+          <GradientStop Color="#B3FFFFFF" Offset="0.34"/>
+          <GradientStop Color="#66DDF4FF" Offset="0.66"/>
+          <GradientStop Color="#80FFFFFF" Offset="1"/>
+        </LinearGradientBrush>
+      </Border.BorderBrush>
+      <Border.Effect><DropShadowEffect Color="#06101F" BlurRadius="4" ShadowDepth="0" Opacity="0.75"/></Border.Effect>
+    </Border>
+    <TextBlock x:Name="DockCountText" Text="" Canvas.Left="16" Canvas.Top="13" IsHitTestVisible="False"
+               FontFamily="Microsoft YaHei UI, Segoe UI" FontWeight="SemiBold" FontSize="12.5" TextAlignment="Center"
+               LineHeight="16.2" LineStackingStrategy="BlockLineHeight" Foreground="#FFFFFFFF"
+               TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+      <TextBlock.Effect><DropShadowEffect Color="#04101F" BlurRadius="6.5" ShadowDepth="1.5" Opacity="1" Direction="270"/></TextBlock.Effect>
+    </TextBlock>
+  </Canvas>
+</Window>
+'@
+
+# ---------------------------------------------------------------- docking guide XAML
+# Non-activating, click-through glass feedback shown only while dragging.
+# The rail lives on the screen edge; the hint pill floats beside the ball.
+$guideXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DSH Desktop Ball Dock Guide" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ShowActivated="False" Focusable="False" IsHitTestVisible="False"
+        ResizeMode="NoResize" WindowStartupLocation="Manual" SizeToContent="Manual"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Window.Resources>
+    <LinearGradientBrush x:Key="RailVertical" StartPoint="0,0" EndPoint="0,1">
+      <GradientStop Color="#00D8F3FF" Offset="0"/><GradientStop Color="#66A7E8FF" Offset="0.14"/>
+      <GradientStop Color="#F2FFFFFF" Offset="0.5"/><GradientStop Color="#66A7E8FF" Offset="0.86"/><GradientStop Color="#00D8F3FF" Offset="1"/>
+    </LinearGradientBrush>
+    <LinearGradientBrush x:Key="RailHorizontal" StartPoint="0,0" EndPoint="1,0">
+      <GradientStop Color="#00D8F3FF" Offset="0"/><GradientStop Color="#66A7E8FF" Offset="0.14"/>
+      <GradientStop Color="#F2FFFFFF" Offset="0.5"/><GradientStop Color="#66A7E8FF" Offset="0.86"/><GradientStop Color="#00D8F3FF" Offset="1"/>
+    </LinearGradientBrush>
+  </Window.Resources>
+  <Canvas x:Name="GuideCanvas" Background="Transparent" IsHitTestVisible="False">
+    <Canvas x:Name="GuideLayer" Opacity="0" IsHitTestVisible="False">
+      <Border x:Name="RailLeft" Width="3" Height="120" CornerRadius="1.5" Background="{StaticResource RailVertical}" Visibility="Collapsed" IsHitTestVisible="False">
+        <Border.Effect><DropShadowEffect Color="#67D3FF" BlurRadius="18" ShadowDepth="0" Opacity="0.95"/></Border.Effect>
+      </Border>
+      <Border x:Name="RailRight" Width="3" Height="120" CornerRadius="1.5" Background="{StaticResource RailVertical}" Visibility="Collapsed" IsHitTestVisible="False">
+        <Border.Effect><DropShadowEffect Color="#67D3FF" BlurRadius="18" ShadowDepth="0" Opacity="0.95"/></Border.Effect>
+      </Border>
+      <Border x:Name="RailTop" Width="120" Height="3" CornerRadius="1.5" Background="{StaticResource RailHorizontal}" Visibility="Collapsed" IsHitTestVisible="False">
+        <Border.Effect><DropShadowEffect Color="#67D3FF" BlurRadius="18" ShadowDepth="0" Opacity="0.95"/></Border.Effect>
+      </Border>
+      <Border x:Name="RailBottom" Width="120" Height="3" CornerRadius="1.5" Background="{StaticResource RailHorizontal}" Visibility="Collapsed" IsHitTestVisible="False">
+        <Border.Effect><DropShadowEffect Color="#67D3FF" BlurRadius="18" ShadowDepth="0" Opacity="0.95"/></Border.Effect>
+      </Border>
+      <Border x:Name="HintPill" Height="36" CornerRadius="18" Padding="13,0,15,0" BorderThickness="1" Visibility="Collapsed" IsHitTestVisible="False">
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#F21B375D" Offset="0"/><GradientStop Color="#F00C203D" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.Background>
+        <Border.BorderBrush>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#CCFFFFFF" Offset="0"/><GradientStop Color="#4D8FCBFF" Offset="0.55"/><GradientStop Color="#3354A4E8" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.BorderBrush>
+        <Border.Effect><DropShadowEffect Color="#04152F" BlurRadius="18" ShadowDepth="4" Opacity="0.40" Direction="270"/></Border.Effect>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Grid Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
+            <Ellipse Width="16" Height="16">
+              <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#99A7EAFF" Offset="0"/><GradientStop Color="#0067D3FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+            </Ellipse>
+            <Ellipse Width="8" Height="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#FFFFFFFF" Offset="0"/><GradientStop Color="#FFBCEBFF" Offset="0.42"/><GradientStop Color="#FF4FB7FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+            </Ellipse>
+          </Grid>
+          <TextBlock x:Name="HintText" Text="" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="12.5" FontWeight="SemiBold"
+                     Foreground="#FFF7FBFF" VerticalAlignment="Center" TextOptions.TextFormattingMode="Display"/>
+        </StackPanel>
+      </Border>
+    </Canvas>
   </Canvas>
 </Window>
 '@
@@ -423,6 +633,12 @@ try {
 try {
     $script:panelWindow = [System.Windows.Markup.XamlReader]::Load([System.Xml.XmlReader]::Create([System.IO.StringReader]::new($panelXaml)))
 } catch { Write-Log "panel xaml load failed: $($_.Exception.Message)"; exit 6 }
+try {
+    $script:guideWindow = [System.Windows.Markup.XamlReader]::Load([System.Xml.XmlReader]::Create([System.IO.StringReader]::new($guideXaml)))
+} catch { Write-Log "dock guide xaml load failed: $($_.Exception.Message)"; exit 7 }
+try {
+    $script:labelWindow = [System.Windows.Markup.XamlReader]::Load([System.Xml.XmlReader]::Create([System.IO.StringReader]::new($labelXaml)))
+} catch { Write-Log "dock label xaml load failed: $($_.Exception.Message)"; exit 8 }
 $script:window = $window
 $script:root = $window.FindName('Root')
 $script:ballHost = $window.FindName('BallHost')
@@ -446,8 +662,35 @@ $logoFile = Join-Path $AssetDir 'logo.svg'
 } catch { Write-Log "logo load failed: $($_.Exception.Message)" }
 $script:hoverScale = $window.FindName('HoverScale')
 $script:breathScale = $window.FindName('BreathScale')
+$script:squashScale = $window.FindName('DockSquashScale')
 $script:shake = $window.FindName('Shake')
 $script:ringRotate = $window.FindName('RingRotate')
+$script:barHost = $window.FindName('BarHost')
+$script:barGlassVisual = $window.FindName('BarGlassVisual')
+$script:barGlassRotate = $window.FindName('BarGlassRotate')
+$script:barBody = $window.FindName('BarBody')
+$script:barShadow = $script:barBody.Effect
+$script:barGloss = $window.FindName('BarGloss')
+$script:barTopGlint = $window.FindName('BarTopGlint')
+$script:barSideLight = $window.FindName('BarSideLight')
+$script:barBottomCaustic = $window.FindName('BarBottomCaustic')
+$script:barFlow = $window.FindName('BarFlow')
+$script:barFlowShift = $window.FindName('BarFlowShift')
+$script:barRim = $window.FindName('BarRim')
+$script:barHit = $window.FindName('BarHit')
+$script:barCountText = $script:labelWindow.FindName('DockCountText')
+$script:labelCanvas = $script:labelWindow.FindName('DockLabelCanvas')
+$script:dockBadgeRing = $script:labelWindow.FindName('DockBadgeRing')
+$script:barMorphScale = $window.FindName('BarMorphScale')
+$script:barHoverScale = $window.FindName('BarHoverScale')
+$script:guideCanvas = $script:guideWindow.FindName('GuideCanvas')
+$script:guideLayer = $script:guideWindow.FindName('GuideLayer')
+$script:railLeft = $script:guideWindow.FindName('RailLeft')
+$script:railRight = $script:guideWindow.FindName('RailRight')
+$script:railTop = $script:guideWindow.FindName('RailTop')
+$script:railBottom = $script:guideWindow.FindName('RailBottom')
+$script:hintPill = $script:guideWindow.FindName('HintPill')
+$script:hintText = $script:guideWindow.FindName('HintText')
 $script:panelCard = $script:panelWindow.FindName('PanelCard')
 $script:panelShadow = $script:panelCard.Effect
 $script:panelShell = $script:panelWindow.FindName('ShellLayer')
@@ -538,6 +781,7 @@ function Update-PanelAppearance {
         $script:panelCard.Opacity = $p
         $script:panelShadow.Opacity = 0.30
     }
+    Update-DockLabel
 }
 
 # ---------------------------------------------------------------- position helpers
@@ -560,19 +804,192 @@ function Get-DefaultPosition {
     return @{ x = [double]$x; y = [double]$y }
 }
 
+function Get-DisplayScale {
+    try {
+        $dpi = [System.Windows.Media.VisualTreeHelper]::GetDpi($script:window)
+        if ($dpi.DpiScaleX -gt 0.1 -and $dpi.DpiScaleY -gt 0.1) {
+            return @{ x = [double]$dpi.DpiScaleX; y = [double]$dpi.DpiScaleY }
+        }
+    } catch { }
+    try {
+        $sysDpi = [double][DshBallNative]::GetDpiForSystem()
+        if ($sysDpi -gt 0) { return @{ x = $sysDpi / 96.0; y = $sysDpi / 96.0 } }
+    } catch { }
+    return @{ x = 1.0; y = 1.0 }
+}
+
+function Get-MonitorWorkArea([double]$x, [double]$y) {
+    try {
+        # GetMonitorInfo returns physical pixels; WPF Window.Left/Top use DIPs.
+        $scale = Get-DisplayScale
+        $pt = New-Object DshBallNative+POINT
+        $pt.X = [int][Math]::Round($x * [double]$scale.x)
+        $pt.Y = [int][Math]::Round($y * [double]$scale.y)
+        $mon = [DshBallNative]::MonitorFromPoint($pt, 2)
+        if ($mon -ne [IntPtr]::Zero) {
+            $mi = New-Object DshBallNative+MONITORINFO
+            $mi.cbSize = [uint32][System.Runtime.InteropServices.Marshal]::SizeOf([type][DshBallNative+MONITORINFO])
+            if ([DshBallNative]::GetMonitorInfo($mon, [ref]$mi)) {
+                return @{
+                    left = [double]$mi.rcWork.L / [double]$scale.x
+                    top = [double]$mi.rcWork.T / [double]$scale.y
+                    right = [double]$mi.rcWork.R / [double]$scale.x
+                    bottom = [double]$mi.rcWork.B / [double]$scale.y
+                }
+            }
+        }
+    } catch { Write-Log "monitor work area failed: $($_.Exception.Message)" }
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    return @{ left = [double]$wa.Left; top = [double]$wa.Top; right = [double]$wa.Right; bottom = [double]$wa.Bottom }
+}
+
 function Get-ClampedPosition([double]$x, [double]$y) {
     $vs = Get-VirtualScreen
     $maxX = $vs.left + $vs.width - $script:W
     $maxY = $vs.top + $vs.height - $script:W
-    if ((Test-Number $x) -and (Test-Number $y) -and $x -ge $vs.left -and $x -le $maxX -and $y -ge $vs.top -and $y -le $maxY) {
-        return @{ x = $x; y = $y }
+    if ($maxX -lt $vs.left) { $maxX = $vs.left }
+    if ($maxY -lt $vs.top) { $maxY = $vs.top }
+    if (-not ((Test-Number $x) -and (Test-Number $y))) { return (Get-DefaultPosition) }
+    if ($x -lt $vs.left) { $x = $vs.left } elseif ($x -gt $maxX) { $x = $maxX }
+    if ($y -lt $vs.top) { $y = $vs.top } elseif ($y -gt $maxY) { $y = $maxY }
+    return @{ x = [double]$x; y = [double]$y }
+}
+
+function Update-BarMetrics {
+    $sz = [double]$script:size
+    # A fine glass filament: only 6 DIP wide at the default 50 DIP diameter.
+    # The taller 6 x 76 silhouette reads as a resting edge tab, not a button.
+    $bw = [Math]::Max(6.0, [Math]::Round($sz * 0.12, 1))
+    $bh = [Math]::Max(64.0, [Math]::Round($sz * 1.52, 1))
+    $script:barW = $bw
+    $script:barH = $bh
+    $radius = $bw / 2.0
+    $script:barHost.Width = $bw
+    $script:barHost.Height = $bh
+    [System.Windows.Controls.Canvas]::SetLeft($script:barHost, ($script:W - $bw) / 2.0)
+    [System.Windows.Controls.Canvas]::SetTop($script:barHost, ($script:W - $bh) / 2.0)
+    foreach ($scale in @($script:barMorphScale, $script:barHoverScale)) {
+        $scale.CenterX = $radius
+        $scale.CenterY = $bh / 2.0
     }
-    return (Get-DefaultPosition)
+    $script:barGlassVisual.Width = $bw
+    $script:barGlassVisual.Height = $bh
+    $script:barBody.Width = $bw
+    $script:barBody.Height = $bh
+    $script:barBody.CornerRadius = [System.Windows.CornerRadius]::new($radius)
+    $script:barShadow.BlurRadius = [Math]::Max(12.0, $bw * 1.55)
+    $script:barGloss.Width = $bw
+    $script:barGloss.Height = $bh
+    $script:barGloss.Clip = [System.Windows.Media.RectangleGeometry]::new([System.Windows.Rect]::new(0.0, 0.0, $bw, $bh), $radius, $radius)
+    $script:barRim.Width = $bw
+    $script:barRim.Height = $bh
+    $script:barRim.CornerRadius = [System.Windows.CornerRadius]::new($radius)
+    $script:barRim.BorderThickness = [System.Windows.Thickness]::new([Math]::Max(0.8, $sz * 0.018))
+    $glintW = $bw * 0.58
+    $glintH = $bh * 0.29
+    $script:barTopGlint.Width = $glintW
+    $script:barTopGlint.Height = $glintH
+    [System.Windows.Controls.Canvas]::SetLeft($script:barTopGlint, ($bw - $glintW) / 2.0)
+    [System.Windows.Controls.Canvas]::SetTop($script:barTopGlint, $bh * 0.025)
+    $glintRotate = $script:barTopGlint.RenderTransform
+    if ($glintRotate -is [System.Windows.Media.RotateTransform]) {
+        $glintRotate.CenterX = $glintW / 2.0
+        $glintRotate.CenterY = $glintH / 2.0
+    }
+    $sideW = [Math]::Max(1.0, $bw * 0.17)
+    $sideH = $bh * 0.46
+    $script:barSideLight.Width = $sideW
+    $script:barSideLight.Height = $sideH
+    $script:barSideLight.CornerRadius = [System.Windows.CornerRadius]::new($sideW / 2.0)
+    [System.Windows.Controls.Canvas]::SetLeft($script:barSideLight, $bw * 0.23)
+    [System.Windows.Controls.Canvas]::SetTop($script:barSideLight, $bh * 0.135)
+    $causticW = $bw * 0.6
+    $causticH = $bh * 0.22
+    $script:barBottomCaustic.Width = $causticW
+    $script:barBottomCaustic.Height = $causticH
+    [System.Windows.Controls.Canvas]::SetLeft($script:barBottomCaustic, ($bw - $causticW) / 2.0)
+    [System.Windows.Controls.Canvas]::SetTop($script:barBottomCaustic, $bh * 0.73)
+    $flowW = $bw * 0.58
+    $flowH = $bh * 0.36
+    $script:barFlowWidth = $flowW
+    $script:barFlowHeight = $flowH
+    $script:barFlow.Width = $flowW
+    $script:barFlow.Height = $flowH
+    $script:barFlow.CornerRadius = [System.Windows.CornerRadius]::new($flowW / 2.0)
+    [System.Windows.Controls.Canvas]::SetLeft($script:barFlow, ($bw - $flowW) / 2.0)
+    [System.Windows.Controls.Canvas]::SetTop($script:barFlow, 0.0)
+    # Transparent side badge. It is deliberately smaller than the rail tab so
+    # it reads as an annotation, not a second control, and scales gently.
+    $script:barCountText.FontSize = [Math]::Max(10.5, [Math]::Min(13.5, [Math]::Round($sz * 0.22, 1)))
+    $script:barCountText.LineHeight = [Math]::Round([double]$script:barCountText.FontSize * 1.3, 1)
+    if ($script:barCountText.Effect -is [System.Windows.Media.Effects.DropShadowEffect]) {
+        $shadowScale = [Math]::Max(0.9, [Math]::Min(1.3, $sz / 50.0))
+        $script:barCountText.Effect.BlurRadius = 6.5 * $shadowScale
+        $script:barCountText.Effect.ShadowDepth = 1.5 * $shadowScale
+        $script:barCountText.Effect.Opacity = 1.0
+    }
+    $script:barHitHalfW = [Math]::Max($bw / 2.0 + 10.0, 18.0)
+    Set-BarOrientation $(if ($script:collapsed) { [string]$script:dockSide } else { '' })
+    if ($script:tone -ne '') { Apply-BarTone $script:tone }
+}
+
+function Set-BarOrientation([string]$Side) {
+    # The glass filament is authored vertically. Rotating the visual (not the
+    # window or its hit target) makes a top rail horizontal, with its flow and
+    # glints following the edge. The hit target is transformed geometrically
+    # instead so pointer tracking stays exact on the rotated silhouette.
+    $horizontal = ($Side -eq 'top')
+    $script:barHorizontal = $horizontal
+    $script:barGlassRotate.CenterX = [double]$script:barW / 2.0
+    $script:barGlassRotate.CenterY = [double]$script:barH / 2.0
+    $script:barGlassRotate.Angle = $(if ($horizontal) { 90.0 } else { 0.0 })
+    $halfHit = [double]$script:barHitHalfW
+    if ($horizontal) {
+        $hitLength = [double]$script:barH + 16.0
+        $script:barHit.Width = $hitLength
+        $script:barHit.Height = 2.0 * $halfHit
+        [System.Windows.Controls.Canvas]::SetLeft($script:barHit, [double]$script:barW / 2.0 - $hitLength / 2.0)
+        [System.Windows.Controls.Canvas]::SetTop($script:barHit, [double]$script:barH / 2.0 - $halfHit)
+    } else {
+        $script:barHit.Width = 2.0 * $halfHit
+        $script:barHit.Height = [double]$script:barH + 16.0
+        [System.Windows.Controls.Canvas]::SetLeft($script:barHit, [double]$script:barW / 2.0 - $halfHit)
+        [System.Windows.Controls.Canvas]::SetTop($script:barHit, -8.0)
+    }
+}
+
+function Get-BarPlacement([double]$centerX, [double]$centerY, [string]$side, $work) {
+    $normalized = Normalize-DockSide $side
+    if ($normalized -ne 'left' -and $normalized -ne 'right' -and $normalized -ne 'top') { return $null }
+    $gap = [double]$script:barDockGap
+    if ($normalized -eq 'top') {
+        # A top dock is the horizontal counterpart of the vertical filaments:
+        # barW is its thickness and barH its length along the edge.
+        $halfThickness = [double]$script:barW / 2.0
+        $halfLength = [double]$script:barH / 2.0
+        $cy = [double]$work.top + $gap + $halfThickness
+        $minX = [double]$work.left + $gap + $halfLength
+        $maxX = [double]$work.right - $gap - $halfLength
+        if ($maxX -lt $minX) { $minX = ([double]$work.left + [double]$work.right) / 2.0; $maxX = $minX }
+        $cx = $centerX
+        if ($cx -lt $minX) { $cx = $minX } elseif ($cx -gt $maxX) { $cx = $maxX }
+        return @{ x = $cx - $script:W / 2.0; y = $cy - $script:W / 2.0; centerX = $cx; centerY = $cy; side = 'top' }
+    }
+    $halfW = [double]$script:barW / 2.0
+    $halfH = [double]$script:barH / 2.0
+    if ($normalized -eq 'left') { $cx = [double]$work.left + $gap + $halfW }
+    else { $cx = [double]$work.right - $gap - $halfW }
+    $minY = [double]$work.top + $gap + $halfH
+    $maxY = [double]$work.bottom - $gap - $halfH
+    if ($maxY -lt $minY) { $minY = ([double]$work.top + [double]$work.bottom) / 2.0; $maxY = $minY }
+    $cy = $centerY
+    if ($cy -lt $minY) { $cy = $minY } elseif ($cy -gt $maxY) { $cy = $maxY }
+    return @{ x = $cx - $script:W / 2.0; y = $cy - $script:W / 2.0; centerX = $cx; centerY = $cy; side = $normalized }
 }
 
 function Save-Position {
     try {
-        $payload = [ordered]@{ x = [Math]::Round($script:baseLeft, 1); y = [Math]::Round($script:baseTop, 1); size = $script:size }
+        $payload = [ordered]@{ x = [Math]::Round($script:baseLeft, 1); y = [Math]::Round($script:baseTop, 1); size = $script:size; dock = [string]$script:dockSide; collapsed = [bool]$script:collapsed }
         $json = ($payload | ConvertTo-Json -Compress)
         [System.IO.File]::WriteAllText($StateFile, $json, (New-Object System.Text.UTF8Encoding($false)))
     } catch { Write-Log "save position failed: $($_.Exception.Message)" }
@@ -599,12 +1016,44 @@ function Get-PanelPlacement {
     $cardW = [double]$script:panelWidth
     $cardH = [double]$script:panelCardHeight
     $pad = [double]$script:panelPad
+    $leftPad = $pad
+    $rightPad = $pad
+    $topPad = $pad
+    $bottomPad = $pad
     $ballCenterX = $script:baseLeft + $script:margin + $script:ballHostSize / 2.0
     $ballCenterY = $script:baseTop + $script:margin + $script:ballHostSize / 2.0
-    $placeRight = $ballCenterX -lt ($vs.left + $vs.width / 2.0)
-    if ($placeRight) { $cardLeft = $script:baseLeft + $script:margin + $script:ballHostSize + $script:gap }
-    else { $cardLeft = $script:baseLeft + $script:margin - $script:gap - $cardW }
-    $cardTop = $ballCenterY - $cardH / 2.0
+    if ($script:collapsed) {
+        $ballCenterX = $script:baseLeft + $script:W / 2.0
+        $ballCenterY = $script:baseTop + $script:W / 2.0
+        $placeRight = ($script:dockSide -eq 'left')
+        # The visible card sits 16 DIP from the folded rail. Only the
+        # transparent shadow shoulder facing the rail is trimmed (24 -> 10
+        # DIP), so the window itself stops clear of the rail instead of
+        # covering it and stealing pointer input.
+        $barGap = 16.0
+        $barLeft = $ballCenterX - $script:barW / 2.0
+        $barRight = $ballCenterX + $script:barW / 2.0
+        if ($script:dockSide -eq 'top') {
+            # A horizontal top rail opens its panel downward, centered under
+            # the rail and clamped horizontally by the checks below.
+            $topPad = [double]$script:panelRailPad
+            $cardLeft = $ballCenterX - $cardW / 2.0
+            $cardTop = $ballCenterY + $script:barW / 2.0 + $barGap
+        } else {
+            if ($placeRight) {
+                $leftPad = [double]$script:panelRailPad
+                $cardLeft = $barRight + $barGap
+            } else {
+                $rightPad = [double]$script:panelRailPad
+                $cardLeft = $barLeft - $barGap - $cardW
+            }
+        }
+    } else {
+        $placeRight = $ballCenterX -lt ($vs.left + $vs.width / 2.0)
+        if ($placeRight) { $cardLeft = $script:baseLeft + $script:margin + $script:ballHostSize + $script:gap }
+        else { $cardLeft = $script:baseLeft + $script:margin - $script:gap - $cardW }
+    }
+    if ($null -eq $cardTop) { $cardTop = $ballCenterY - $cardH / 2.0 }
     $minX = $vs.left + 8.0
     $maxX = $vs.left + $vs.width - $cardW - 8.0
     if ($maxX -lt $minX) { $maxX = $minX }
@@ -613,13 +1062,17 @@ function Get-PanelPlacement {
     $maxY = $vs.top + $vs.height - $cardH - 8.0
     if ($maxY -lt $minY) { $maxY = $minY }
     if ($cardTop -lt $minY) { $cardTop = $minY } elseif ($cardTop -gt $maxY) { $cardTop = $maxY }
-    return @{ left = $cardLeft - $pad; top = $cardTop - $pad }
+    return @{ left = $cardLeft - $leftPad; top = $cardTop - $topPad; leftPad = $leftPad; rightPad = $rightPad; topPad = $topPad; bottomPad = $bottomPad }
 }
 
 function Set-PanelPlacement {
     $p = Get-PanelPlacement
     $script:panelWindow.Left = [double]$p.left
     $script:panelWindow.Top = [double]$p.top
+    $script:panelWindow.Width = [double]$script:panelWidth + [double]$p.leftPad + [double]$p.rightPad
+    $script:panelWindow.Height = [double]$script:panelCardHeight + [double]$p.topPad + [double]$p.bottomPad
+    [System.Windows.Controls.Canvas]::SetLeft($script:panelCard, [double]$p.leftPad)
+    [System.Windows.Controls.Canvas]::SetTop($script:panelCard, [double]$p.topPad)
     return $p
 }
 
@@ -631,8 +1084,8 @@ function Get-BackdropTheme($placement) {
         if ($physW -le 0 -or $physH -le 0 -or $vs.width -le 0 -or $vs.height -le 0) { return 'light' }
         $sx = $physW / $vs.width
         $sy = $physH / $vs.height
-        $centerX = [double]$placement.left + $script:panelPad + $script:panelWidth / 2.0
-        $centerY = [double]$placement.top + $script:panelPad + $script:panelCardHeight / 2.0
+        $centerX = [double]$placement.left + [double]$placement.leftPad + $script:panelWidth / 2.0
+        $centerY = [double]$placement.top + [double]$placement.topPad + $script:panelCardHeight / 2.0
         $px = [DshBallNative]::GetSystemMetrics(76) + ($centerX - $vs.left) * $sx
         $py = [DshBallNative]::GetSystemMetrics(77) + ($centerY - $vs.top) * $sy
         $sample = 48
@@ -667,6 +1120,9 @@ function Get-BackdropTheme($placement) {
 
 # ---------------------------------------------------------------- layout / config
 function Apply-Config {
+    $oldW = [double]$script:W
+    $oldCenterX = $script:baseLeft + $oldW / 2.0
+    $oldCenterY = $script:baseTop + $oldW / 2.0
     $sz = 50.0
     if (Test-Number $script:pendingConfig.size) { $sz = [double]$script:pendingConfig.size }
     if ($sz -lt 48) { $sz = 48 }
@@ -682,6 +1138,7 @@ function Apply-Config {
     }
     if ($null -ne $script:pendingConfig.showCount) { $script:showCount = [bool]$script:pendingConfig.showCount }
     if ($null -ne $script:pendingConfig.showBubble) { $script:showBubble = [bool]$script:pendingConfig.showBubble }
+    if ($null -ne $script:pendingConfig.edgeSnap) { $script:edgeSnap = [bool]$script:pendingConfig.edgeSnap }
     if ($null -ne $script:pendingConfig.reminderEnabled) { $script:reminderEnabled = [bool]$script:pendingConfig.reminderEnabled }
     if ($null -ne $script:pendingConfig.notifyWaiting) { $script:notifyWaiting = [bool]$script:pendingConfig.notifyWaiting }
     if ($null -ne $script:pendingConfig.notifyError) { $script:notifyError = [bool]$script:pendingConfig.notifyError }
@@ -721,9 +1178,12 @@ function Apply-Config {
     $script:hoverScale.CenterY = $center
     $script:breathScale.CenterX = $center
     $script:breathScale.CenterY = $center
+    $script:squashScale.CenterX = $center
+    $script:squashScale.CenterY = $center
     $badgeH = [Math]::Round($sz * 0.36)
     if ($badgeH -lt 18) { $badgeH = 18.0 }
     if ($badgeH -gt 30) { $badgeH = 30.0 }
+    $script:lastBadgeHeight = $badgeH
     $badgePad = [Math]::Round($badgeH * 0.28)
     $script:countBadge.Height = $badgeH
     $script:countBadge.MinWidth = $badgeH
@@ -743,23 +1203,82 @@ function Apply-Config {
     $badgeRight = $script:ballHostSize - ($anchorX + $badgeH / 2.0)
     $badgeTop = $anchorY - $badgeH / 2.0
     $script:countBadge.Margin = [System.Windows.Thickness]::new(0, $badgeTop, $badgeRight, 0)
+    Update-BarMetrics
     Update-CountBadge
 
-    if (-not $script:hasShown) {
+    if (-not $script:positionLocked) {
+        $restoredDock = $false
         if ($null -ne $script:saved) {
-            $p = Get-ClampedPosition $script:saved.x $script:saved.y
-            $script:baseLeft = $p.x
-            $script:baseTop = $p.y
+            if ($script:edgeSnap -and $script:saved.collapsed -and ($script:saved.dock -eq 'left' -or $script:saved.dock -eq 'right' -or $script:saved.dock -eq 'top')) {
+                $savedCenterX = $script:saved.x + $script:W / 2.0
+                $savedCenterY = $script:saved.y + $script:W / 2.0
+                $savedWork = Get-MonitorWorkArea $savedCenterX $savedCenterY
+                $savedPos = Get-BarPlacement $savedCenterX $savedCenterY $script:saved.dock $savedWork
+                if ($null -ne $savedPos) {
+                    $script:baseLeft = [double]$savedPos.x
+                    $script:baseTop = [double]$savedPos.y
+                    $script:dockSide = [string]$savedPos.side
+                    $script:collapsed = $true
+                    $script:barWork = $savedWork
+                    $restoredDock = $true
+                }
+            }
+            if (-not $restoredDock) {
+                $script:collapsed = $false
+                $script:dockSide = ''
+                $p = Get-ClampedPosition $script:saved.x $script:saved.y
+                $script:baseLeft = $p.x
+                $script:baseTop = $p.y
+            }
         } else {
+            $script:collapsed = $false
+            $script:dockSide = ''
             $d = Get-DefaultPosition
             $script:baseLeft = $d.x
             $script:baseTop = $d.y
         }
+        $script:positionLocked = $true
     } else {
-        $p = Get-ClampedPosition $script:baseLeft $script:baseTop
-        $script:baseLeft = $p.x
-        $script:baseTop = $p.y
+        if ($null -ne $script:snapAnim) { Stop-DockSnap }
+        if ($null -ne $script:barAnim) { Stop-BarAnim }
+        if ($script:collapsed) {
+            if ($script:edgeSnap) {
+                $work = Get-MonitorWorkArea $oldCenterX $oldCenterY
+                $pos = Get-BarPlacement $oldCenterX $oldCenterY $script:dockSide $work
+                if ($null -ne $pos) {
+                    $script:dockSide = [string]$pos.side
+                    $script:baseLeft = [double]$pos.x
+                    $script:baseTop = [double]$pos.y
+                    $script:barWork = $work
+                }
+            } else {
+                $script:collapsed = $false
+                $script:dockSide = ''
+                $p = Get-ClampedPosition ($oldCenterX - $script:W / 2.0) ($oldCenterY - $script:W / 2.0)
+                $script:baseLeft = $p.x
+                $script:baseTop = $p.y
+                if ($script:hasShown) { Save-Position }
+            }
+        } else {
+            $script:dockSide = ''
+            $p = Get-ClampedPosition $script:baseLeft $script:baseTop
+            $script:baseLeft = $p.x
+            $script:baseTop = $p.y
+        }
     }
+    if ($script:collapsed) {
+        Set-BarOrientation ([string]$script:dockSide)
+        $script:ballHost.Visibility = [System.Windows.Visibility]::Collapsed
+        $script:barHost.Visibility = [System.Windows.Visibility]::Visible
+        $script:barMorphScale.ScaleX = 1.0
+        $script:barMorphScale.ScaleY = 1.0
+    } else {
+        Set-BarOrientation ''
+        $script:barHost.Visibility = [System.Windows.Visibility]::Collapsed
+        $script:ballHost.Visibility = [System.Windows.Visibility]::Visible
+        $script:barWork = $null
+    }
+    Update-DockLabel
     Set-CompactWindow
     Update-PanelAppearance
     if ($script:panelOpen) {
@@ -768,7 +1287,7 @@ function Apply-Config {
     }
 }
 
-$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount = $true; showBubble = $true; reminderEnabled = $true; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; dshPid = 0 }
+$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount = $true; showBubble = $true; edgeSnap = $true; reminderEnabled = $true; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; dshPid = 0 }
 
 # ---------------------------------------------------------------- tones and animations
 $script:tones = @{
@@ -778,6 +1297,14 @@ $script:tones = @{
     subagent = @{ ball = 'BallBrushActive'; ring = '#9BB8FF'; ringOpacity = 0.95; dash = @(1.6, 1.2); rotate = 1.55; breathFrom = 1.0; breathTo = 1.03; breathSec = 1.5; shadow = '#6F8FFF'; shadowOpacity = 0.66; title = '#3B5BDB'; dot = '#6F8FFF'; hover = 1.06; shake = $false }
     waiting = @{ ball = 'BallBrushActive'; ring = '#FFB020'; ringOpacity = 1.0; dash = $null; rotate = 0; breathFrom = 1.0; breathTo = 1.075; breathSec = 0.6; shadow = '#FFB020'; shadowOpacity = 0.78; title = '#B26A00'; dot = '#FFB020'; hover = 1.07; shake = $false }
     error = @{ ball = 'BallBrushError'; ring = '#FF9A9A'; ringOpacity = 0.95; dash = @(1.2, 1.0); rotate = 0; breathFrom = 1.0; breathTo = 1.02; breathSec = 2.6; shadow = '#FF5A5F'; shadowOpacity = 0.75; title = '#C92A2F'; dot = '#E5484D'; hover = 1.06; shake = $true }
+}
+$script:barTones = @{
+    idle = @{ flow = '#E8F5FF'; mode = 'none'; opacity = 0.0; seconds = 0.0 }
+    thinking = @{ flow = '#D6F1FF'; mode = 'travel'; opacity = 0.94; seconds = 1.45 }
+    tool = @{ flow = '#9DFBFF'; mode = 'travel'; opacity = 1.0; seconds = 0.72 }
+    subagent = @{ flow = '#CCD6FF'; mode = 'travel'; opacity = 0.94; seconds = 1.08 }
+    waiting = @{ flow = '#FFD58A'; mode = 'pulse'; opacity = 0.98; seconds = 0.62 }
+    error = @{ flow = '#FFE0DA'; mode = 'pulse'; opacity = 0.96; seconds = 0.48 }
 }
 
 function Clear-Breath {
@@ -835,12 +1362,112 @@ function Start-BadgePop {
     }
 }
 
+function Hide-DockLabel {
+    $script:dockBadgeRect = $null
+    if (-not $script:labelShown) { return }
+    $script:labelShown = $false
+    try { $script:labelWindow.Hide() } catch { }
+}
+
+function Update-DockLabel {
+    try {
+        if ($null -eq $script:labelWindow -or $null -eq $script:barCountText) { return }
+        $text = [string]$script:badgeText
+        # The panel already shows the count while open, so the subtle side
+        # text yields to it and returns when the panel closes.
+        if ((-not $script:collapsed) -or (-not $script:showCount) -or [string]::IsNullOrEmpty($text) -or $script:panelOpen) {
+            Hide-DockLabel
+            return
+        }
+        $format = [string]$script:ui.barCount
+        if ([string]::IsNullOrEmpty($format)) { $format = '{0}' }
+        $label = $format.Replace('{0}', $text)
+        # The badge follows the rail direction. Vertical side rails stack the
+        # digits top-to-bottom; the horizontal top rail sets them left-to-right.
+        $flat = $label -replace '\s+', ''
+        $isTopRail = ($script:dockSide -eq 'top')
+        if ($isTopRail) {
+            $badgeLabel = $flat
+        } else {
+            $glyphs = [System.Collections.ArrayList]::new()
+            foreach ($ch in $flat.ToCharArray()) { [void]$glyphs.Add([string]$ch) }
+            $badgeLabel = [string]::Join("`n", $glyphs.ToArray())
+        }
+        if ($script:barCountText.Text -ne $badgeLabel) { $script:barCountText.Text = $badgeLabel }
+        $script:barCountText.Measure([System.Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity))
+        $labelW = [double]$script:barCountText.DesiredSize.Width
+        $labelH = [double]$script:barCountText.DesiredSize.Height
+        if ($labelW -lt 1.0 -or $labelH -lt 1.0) { Hide-DockLabel; return }
+        # A ghost badge floats beside the fine rail toward the desktop
+        # interior: transparent interior, a slim luminous rim and a dark
+        # shadow under the upright glyphs. The inside stays fully see-through.
+        $cx = $script:baseLeft + $script:W / 2.0
+        $cy = $script:baseTop + $script:W / 2.0
+        $typeScale = [double]$script:barCountText.FontSize / 12.5
+        $ringPadX = 6.5 * $typeScale
+        $ringPadY = 4.0 * $typeScale
+        $badgeW = $labelW + 2.0 * $ringPadX
+        $badgeH = $labelH + 2.0 * $ringPadY
+        $gap = 7.0
+        if ($isTopRail) {
+            $badgeLeft = $cx - $badgeW / 2.0
+            $badgeTop = $cy + $script:barW / 2.0 + $gap
+        } else {
+            if ($script:dockSide -eq 'right') { $badgeLeft = $cx - $script:barW / 2.0 - $gap - $badgeW }
+            else { $badgeLeft = $cx + $script:barW / 2.0 + $gap }
+            $badgeTop = $cy - $badgeH / 2.0
+        }
+        $work = $script:barWork
+        if ($null -eq $work) { $work = Get-MonitorWorkArea $cx $cy }
+        $minX = [double]$work.left + 8.0
+        $maxX = [double]$work.right - $badgeW - 8.0
+        if ($maxX -lt $minX) { $maxX = $minX }
+        if ($badgeLeft -lt $minX) { $badgeLeft = $minX } elseif ($badgeLeft -gt $maxX) { $badgeLeft = $maxX }
+        $minTop = [double]$work.top + 3.0
+        $maxTop = [double]$work.bottom - $badgeH - 3.0
+        if ($maxTop -lt $minTop) { $maxTop = $minTop }
+        if ($badgeTop -lt $minTop) { $badgeTop = $minTop } elseif ($badgeTop -gt $maxTop) { $badgeTop = $maxTop }
+        # The window is slightly larger than the badge so its soft shadow is
+        # never clipped by the transparent host bounds.
+        $padX = 8.0
+        $padY = 8.0
+        $script:labelWindow.Left = $badgeLeft - $padX
+        $script:labelWindow.Top = $badgeTop - $padY
+        $script:labelWindow.Width = $badgeW + 2.0 * $padX
+        $script:labelWindow.Height = $badgeH + 2.0 * $padY
+        $script:dockBadgeRing.Width = $badgeW
+        $script:dockBadgeRing.Height = $badgeH
+        $script:dockBadgeRing.CornerRadius = [System.Windows.CornerRadius]::new([double]([Math]::Min($badgeW, $badgeH) / 2.0))
+        [System.Windows.Controls.Canvas]::SetLeft($script:dockBadgeRing, $padX)
+        [System.Windows.Controls.Canvas]::SetTop($script:dockBadgeRing, $padY)
+        [System.Windows.Controls.Canvas]::SetLeft($script:barCountText, $padX + $ringPadX)
+        [System.Windows.Controls.Canvas]::SetTop($script:barCountText, $padY + $ringPadY)
+        # Remember the visible outline (not the shadow-padded window) in DIP.
+        # Pointer polling uses it because the ghost label stays click-through.
+        $script:dockBadgeRect = @{
+            left = [double]$badgeLeft
+            top = [double]$badgeTop
+            width = [double]$badgeW
+            height = [double]$badgeH
+        }
+        if (-not $script:labelShown) {
+            $script:labelWindow.Show()
+            $script:labelShown = $true
+            # Keep the interacting glass rail above its passive text label.
+            if ($script:hwnd -ne [IntPtr]::Zero) {
+                [void][DshBallNative]::SetWindowPos($script:hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x13)
+            }
+        }
+    } catch { Write-Log "dock label failed: $($_.Exception.Message)" }
+}
+
 function Update-CountBadge {
     if ($null -eq $script:countBadge -or $null -eq $script:countText) { return }
     $text = [string]$script:badgeText
     if (-not $script:showCount -or [string]::IsNullOrEmpty($text)) {
         $script:countBadge.Visibility = [System.Windows.Visibility]::Collapsed
         $script:lastBadgeShown = $null
+        Update-DockLabel
         return
     }
     $changed = ($null -ne $script:lastBadgeShown) -and ($script:lastBadgeShown -ne $text)
@@ -850,6 +1477,90 @@ function Update-CountBadge {
         $script:countBadge.Visibility = [System.Windows.Visibility]::Visible
     }
     if ($changed) { Start-BadgePop }
+    Update-DockLabel
+}
+
+function New-BarFlowBrush([string]$hex) {
+    $color = [System.Windows.Media.ColorConverter]::ConvertFromString($hex)
+    $brush = New-Object System.Windows.Media.RadialGradientBrush
+    $brush.Center = [System.Windows.Point]::new(0.5, 0.5)
+    $brush.GradientOrigin = [System.Windows.Point]::new(0.42, 0.32)
+    $brush.RadiusX = 0.5
+    $brush.RadiusY = 0.5
+    $stops = @(
+        @(0.0, 255, 255, 255),
+        @(0.28, 245, [int]$color.R, [int]$color.G, [int]$color.B),
+        @(0.66, 170, [int]$color.R, [int]$color.G, [int]$color.B),
+        @(1.0, 0, [int]$color.R, [int]$color.G, [int]$color.B)
+    )
+    foreach ($stop in $stops) {
+        $gradientStop = [System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb([byte]$stop[1], [byte]$stop[2], [byte]$stop[3], [byte]$stop[4]), [double]$stop[0])
+        $brush.GradientStops.Add($gradientStop)
+    }
+    return $brush
+}
+
+function Update-BarAppearance([bool]$active) {
+    if ($null -eq $script:barBody -or $null -eq $script:toneCfg) { return }
+    # Unlike the ball (where a ring carries the state), the whole rail is the
+    # state indicator. Each tone has its own full-length glass gradient.
+    $toneKey = 'Idle'
+    switch ($script:tone) {
+        'thinking' { $toneKey = 'Thinking' }
+        'tool' { $toneKey = 'Tool' }
+        'subagent' { $toneKey = 'Subagent' }
+        'waiting' { $toneKey = 'Waiting' }
+        'error' { $toneKey = 'Error' }
+    }
+    $barKey = 'BarBrush' + $toneKey
+    if ($active) {
+        $solid = $script:window.FindResource($barKey + 'Solid')
+        if ($null -ne $solid) { $barKey = $barKey + 'Solid' }
+    }
+    $brush = $script:window.FindResource($barKey)
+    if ($null -ne $brush) { $script:barBody.Background = $brush }
+    if ($active) { $script:barGlassVisual.Opacity = 1.0 } else { $script:barGlassVisual.Opacity = $script:opacityValue }
+    $target = 1.0
+    if ($active) { $target = 1.055 }
+    $dur = [TimeSpan]::FromMilliseconds(120)
+    foreach ($prop in @([System.Windows.Media.ScaleTransform]::ScaleXProperty, [System.Windows.Media.ScaleTransform]::ScaleYProperty)) {
+        $anim = [System.Windows.Media.Animation.DoubleAnimation]::new($target, $dur)
+        $script:barHoverScale.BeginAnimation($prop, $anim)
+    }
+}
+
+function Apply-BarTone([string]$tone) {
+    if ($null -eq $script:barBody) { return }
+    if (-not $script:tones.ContainsKey($tone)) { $tone = 'idle' }
+    $cfg = $script:tones[$tone]
+    $barCfg = $script:barTones[$tone]
+    if ($null -eq $barCfg) { $barCfg = $script:barTones['idle'] }
+    $script:barShadow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString([string]$cfg.shadow)
+    $script:barShadow.Opacity = [Math]::Min(1.0, [double]$cfg.shadowOpacity * 1.12)
+    $script:barFlow.Background = New-BarFlowBrush ([string]$barCfg.flow)
+    $shiftProp = [System.Windows.Media.TranslateTransform]::YProperty
+    $opacityProp = [System.Windows.UIElement]::OpacityProperty
+    $script:barFlowShift.BeginAnimation($shiftProp, $null)
+    $script:barFlow.BeginAnimation($opacityProp, $null)
+    $script:barFlowShift.Y = 0.0
+    $script:barFlow.Opacity = 0.0
+    $mode = [string]$barCfg.mode
+    $seconds = [double]$barCfg.seconds
+    if ($mode -eq 'travel' -and $seconds -gt 0.0) {
+        $anim = [System.Windows.Media.Animation.DoubleAnimation]::new(-[double]$script:barFlowHeight, [double]$script:barH, [TimeSpan]::FromSeconds($seconds))
+        $anim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+        $script:barFlowShift.BeginAnimation($shiftProp, $anim)
+        $script:barFlow.Opacity = [double]$barCfg.opacity
+    } elseif ($mode -eq 'pulse' -and $seconds -gt 0.0) {
+        $script:barFlowShift.Y = [double]$script:barH * 0.18
+        $peak = [double]$barCfg.opacity
+        $script:barFlow.Opacity = $peak
+        $anim = [System.Windows.Media.Animation.DoubleAnimation]::new($peak * 0.28, $peak, [TimeSpan]::FromSeconds($seconds))
+        $anim.AutoReverse = $true
+        $anim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+        $script:barFlow.BeginAnimation($opacityProp, $anim)
+    }
+    Update-BarAppearance ([bool]$script:ballHover)
 }
 
 function Set-Tone([string]$tone) {
@@ -878,6 +1589,7 @@ function Set-Tone([string]$tone) {
     if ([double]$cfg.rotate -gt 0) { Start-Rotate ([double]$cfg.rotate) }
     Start-Breath ([double]$cfg.breathFrom) ([double]$cfg.breathTo) ([double]$cfg.breathSec)
     if ($cfg.shake) { Start-Shake } else { Stop-Shake }
+    Apply-BarTone $tone
     Write-Log "tone -> $tone"
 }
 
@@ -897,6 +1609,7 @@ function Set-BallHover([bool]$active) {
         }
         $script:glassVisual.Opacity = $script:opacityValue
     }
+    Update-BarAppearance $active
     Update-PanelAppearance
 }
 
@@ -906,6 +1619,406 @@ function Set-Hover([double]$to) {
         $a = [System.Windows.Media.Animation.DoubleAnimation]::new($to, $dur)
         $script:hoverScale.BeginAnimation($prop, $a)
     }
+}
+
+# ---------------------------------------------------------------- edge docking
+function Get-DockHintText([string]$side) {
+    $key = 'dockHintRight'
+    switch ($side) {
+        'left' { $key = 'dockHintLeft' }
+        'right' { $key = 'dockHintRight' }
+        'top' { $key = 'dockHintTop' }
+        'bottom' { $key = 'dockHintBottom' }
+        'left+top' { $key = 'dockHintLeftTop' }
+        'right+top' { $key = 'dockHintRightTop' }
+        'left+bottom' { $key = 'dockHintLeftBottom' }
+        'right+bottom' { $key = 'dockHintRightBottom' }
+    }
+    $entry = $script:ui.PSObject.Properties[$key]
+    if ($null -ne $entry -and $null -ne $entry.Value -and [string]$entry.Value -ne '') { return [string]$entry.Value }
+    return 'Release to dock'
+}
+
+function Hide-DockGuideVisual {
+    if (-not $script:dockGuideShown) { return }
+    try {
+        $from = [double]$script:guideLayer.Opacity
+        $fade = [System.Windows.Media.Animation.DoubleAnimation]::new($from, 0.0, [TimeSpan]::FromMilliseconds(110))
+        $script:guideLayer.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $fade)
+        $script:guideHideTimer.Stop()
+        $script:guideHideTimer.Start()
+    } catch {
+        $script:dockGuideShown = $false
+        try { $script:guideWindow.Hide() } catch { }
+    }
+}
+
+function Show-DockGuide($hit, $work, [double]$centerX, [double]$centerY, [bool]$animate) {
+    $vs = Get-VirtualScreen
+    $script:guideWindow.Left = $vs.left
+    $script:guideWindow.Top = $vs.top
+    $script:guideWindow.Width = $vs.width
+    $script:guideWindow.Height = $vs.height
+    $wasShown = $script:dockGuideShown
+    if (-not $wasShown) {
+        $script:guideWindow.Show()
+        $script:dockGuideShown = $true
+        # Both windows are topmost; keep the glass ball above the light rail
+        # so the beam appears to pass behind the glass instead of across it.
+        if ($script:hwnd -ne [IntPtr]::Zero) {
+            [void][DshBallNative]::SetWindowPos($script:hwnd, [IntPtr](-1), 0, 0, 0, 0, 0x13)
+        }
+    }
+    $script:guideHideTimer.Stop()
+    if ($animate) {
+        $script:guideLayer.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null)
+        $script:guideLayer.Opacity = 0.0
+        $fade = [System.Windows.Media.Animation.DoubleAnimation]::new(0.0, 1.0, [TimeSpan]::FromMilliseconds(110))
+        $script:guideLayer.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $fade)
+    } elseif (-not $wasShown) {
+        $script:guideLayer.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null)
+        $script:guideLayer.Opacity = 1.0
+    }
+    foreach ($rail in @($script:railLeft, $script:railRight, $script:railTop, $script:railBottom)) {
+        $rail.Visibility = [System.Windows.Visibility]::Collapsed
+    }
+    $railW = 3.0
+    $railLen = [Math]::Max(104.0, [Math]::Min(176.0, $script:size * 2.45))
+    $edgeGap = 3.0
+    $axisPad = 14.0
+    if ($hit.xSide -eq 'left' -or $hit.xSide -eq 'right') {
+        $lo = $work.top + $axisPad + $railLen / 2.0
+        $hi = $work.bottom - $axisPad - $railLen / 2.0
+        $railCY = $centerY
+        if ($hi -lt $lo) { $railCY = ($work.top + $work.bottom) / 2.0 }
+        elseif ($railCY -lt $lo) { $railCY = $lo } elseif ($railCY -gt $hi) { $railCY = $hi }
+        if ($hit.xSide -eq 'left') {
+            $rail = $script:railLeft
+            $railX = $work.left + $edgeGap
+        } else {
+            $rail = $script:railRight
+            $railX = $work.right - $edgeGap - $railW
+        }
+        $rail.Width = $railW
+        $rail.Height = $railLen
+        [System.Windows.Controls.Canvas]::SetLeft($rail, $railX - $vs.left)
+        [System.Windows.Controls.Canvas]::SetTop($rail, $railCY - $railLen / 2.0 - $vs.top)
+        $rail.Visibility = [System.Windows.Visibility]::Visible
+    }
+    if ($hit.ySide -eq 'top' -or $hit.ySide -eq 'bottom') {
+        $lo = $work.left + $axisPad + $railLen / 2.0
+        $hi = $work.right - $axisPad - $railLen / 2.0
+        $railCX = $centerX
+        if ($hi -lt $lo) { $railCX = ($work.left + $work.right) / 2.0 }
+        elseif ($railCX -lt $lo) { $railCX = $lo } elseif ($railCX -gt $hi) { $railCX = $hi }
+        if ($hit.ySide -eq 'top') {
+            $rail = $script:railTop
+            $railY = $work.top + $edgeGap
+        } else {
+            $rail = $script:railBottom
+            $railY = $work.bottom - $edgeGap - $railW
+        }
+        $rail.Width = $railLen
+        $rail.Height = $railW
+        [System.Windows.Controls.Canvas]::SetLeft($rail, $railCX - $railLen / 2.0 - $vs.left)
+        [System.Windows.Controls.Canvas]::SetTop($rail, $railY - $vs.top)
+        $rail.Visibility = [System.Windows.Visibility]::Visible
+    }
+    $script:hintText.Text = Get-DockHintText ([string]$hit.side)
+    $script:hintPill.Visibility = [System.Windows.Visibility]::Visible
+    $script:hintPill.Measure([System.Windows.Size]::new([double]::PositiveInfinity, [double]::PositiveInfinity))
+    $pillW = [double]$script:hintPill.DesiredSize.Width
+    $pillH = [double]$script:hintPill.DesiredSize.Height
+    if ($pillW -lt 1.0) { $pillW = 170.0 }
+    if ($pillH -lt 1.0) { $pillH = 36.0 }
+    $ballR = $script:size / 2.0
+    $pillGap = 15.0
+    $px = $centerX - $pillW / 2.0
+    $py = $centerY - $pillH / 2.0
+    if ($hit.xSide -eq 'right') { $px = $centerX - $ballR - $pillGap - $pillW }
+    elseif ($hit.xSide -eq 'left') { $px = $centerX + $ballR + $pillGap }
+    elseif ($hit.ySide -eq 'bottom') { $py = $centerY - $ballR - $pillGap - $pillH }
+    elseif ($hit.ySide -eq 'top') { $py = $centerY + $ballR + $pillGap }
+    $minPX = $work.left + 10.0
+    $maxPX = $work.right - $pillW - 10.0
+    if ($maxPX -lt $minPX) { $maxPX = $minPX }
+    if ($px -lt $minPX) { $px = $minPX } elseif ($px -gt $maxPX) { $px = $maxPX }
+    $minPY = $work.top + 10.0
+    $maxPY = $work.bottom - $pillH - 10.0
+    if ($maxPY -lt $minPY) { $maxPY = $minPY }
+    if ($py -lt $minPY) { $py = $minPY } elseif ($py -gt $maxPY) { $py = $maxPY }
+    [System.Windows.Controls.Canvas]::SetLeft($script:hintPill, $px - $vs.left)
+    [System.Windows.Controls.Canvas]::SetTop($script:hintPill, $py - $vs.top)
+}
+
+function Update-DockPreview {
+    try {
+        if (-not $script:dragging -or -not $script:edgeSnap) {
+            if ($script:dockPreviewSide -ne '') {
+                $script:dockPreviewSide = ''
+                Hide-DockGuideVisual
+            }
+            return
+        }
+        $centerX = [double]$script:window.Left + $script:W / 2.0
+        $centerY = [double]$script:window.Top + $script:W / 2.0
+        $work = Get-MonitorWorkArea $centerX $centerY
+        $wasActive = $script:dockPreviewSide -ne ''
+        $threshold = Get-DockThreshold $script:size $wasActive
+        $hit = Get-DockHit $centerX $centerY $script:size $work $threshold
+        # Left, right and top can carry the folded glass rail. The bottom edge
+        # remains free. At a corner only the winning edge is previewed.
+        $railSide = Select-DockRailSide $hit
+        if ($railSide -eq 'top') {
+            $hit.xSide = ''
+            $hit.ySide = 'top'
+            $hit.side = 'top'
+        } else {
+            $hit.xSide = $railSide
+            $hit.ySide = ''
+            $hit.side = $railSide
+        }
+        if ($hit.side -eq '') {
+            if ($wasActive) {
+                $script:dockPreviewSide = ''
+                Hide-DockGuideVisual
+                Write-Log 'dock preview cleared'
+            }
+            return
+        }
+        $changed = ($hit.side -ne $script:dockPreviewSide)
+        $animate = ($script:dockPreviewSide -eq '')
+        $script:dockPreviewSide = [string]$hit.side
+        Show-DockGuide $hit $work $centerX $centerY $animate
+        if ($changed) { Write-Log "dock preview -> $($hit.side)" }
+    } catch { Write-Log "dock preview failed: $($_.Exception.Message)" }
+}
+
+function Stop-DockSquash {
+    if ($null -eq $script:squashScale) { return }
+    foreach ($prop in @([System.Windows.Media.ScaleTransform]::ScaleXProperty, [System.Windows.Media.ScaleTransform]::ScaleYProperty)) {
+        $script:squashScale.BeginAnimation($prop, $null)
+    }
+    $script:squashScale.ScaleX = 1.0
+    $script:squashScale.ScaleY = 1.0
+}
+
+function Stop-BarAnim {
+    param([switch]$Settle)
+    if ($null -ne $script:barAnim -and $Settle) {
+        $a = $script:barAnim
+        $script:baseLeft = [double]$a.toX
+        $script:baseTop = [double]$a.toY
+        try { $script:window.Left = $script:baseLeft; $script:window.Top = $script:baseTop } catch { }
+    }
+    if ($null -ne $script:barTimer) { $script:barTimer.Stop() }
+    $script:barAnim = $null
+}
+
+function Enter-BarMode([string]$side, [bool]$animated) {
+    try {
+        $normalized = Normalize-DockSide $side
+        if ($normalized -ne 'left' -and $normalized -ne 'right' -and $normalized -ne 'top') { return }
+        if ($null -ne $script:barAnim) { Stop-BarAnim }
+        $script:dockPreviewSide = ''
+        $script:dockSide = $normalized
+        $script:collapsed = $true
+        Set-BarOrientation $normalized
+        $script:ballHost.Visibility = [System.Windows.Visibility]::Collapsed
+        $script:barHost.Visibility = [System.Windows.Visibility]::Visible
+        Update-BarAppearance ([bool]$script:ballHover)
+        $fromX = [double]$script:baseLeft
+        $fromY = [double]$script:baseTop
+        $fromCX = $fromX + $script:W / 2.0
+        $fromCY = $fromY + $script:W / 2.0
+        $work = Get-MonitorWorkArea $fromCX $fromCY
+        $pos = Get-BarPlacement $fromCX $fromCY $normalized $work
+        if ($null -eq $pos) { return }
+        $script:barWork = $work
+        # The overlay already animates its glass continuously; keep dock motion
+        # consistent across sessions where the Windows animation flag is off.
+        $canAnimate = $animated
+        $ease = [System.Windows.Media.Animation.CubicEase]::new()
+        $ease.EasingMode = [System.Windows.Media.Animation.EasingMode]::EaseOut
+        foreach ($prop in @([System.Windows.Media.ScaleTransform]::ScaleXProperty, [System.Windows.Media.ScaleTransform]::ScaleYProperty)) {
+            $script:barMorphScale.BeginAnimation($prop, $null)
+        }
+        if ($canAnimate) {
+            $morphDur = [TimeSpan]::FromMilliseconds(230)
+            $sx = [System.Windows.Media.Animation.DoubleAnimation]::new(1.82, 1.0, $morphDur)
+            $sy = [System.Windows.Media.Animation.DoubleAnimation]::new(0.72, 1.0, $morphDur)
+            $sx.EasingFunction = $ease
+            $sy.EasingFunction = $ease
+            $script:barMorphScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $sx)
+            $script:barMorphScale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $sy)
+            $dx = [double]$pos.x - $fromX
+            $dy = [double]$pos.y - $fromY
+            $dist = [Math]::Sqrt($dx * $dx + $dy * $dy)
+            $duration = [Math]::Min(260.0, [Math]::Max(160.0, 130.0 + $dist * 1.4))
+            $script:barAnim = @{ fromX = $fromX; fromY = $fromY; toX = [double]$pos.x; toY = [double]$pos.y; duration = $duration; started = [DateTime]::UtcNow; side = $normalized }
+            $script:barTimer.Start()
+            Write-Log "bar forming side=$normalized duration=$([Math]::Round($duration,0))ms"
+    } else {
+        $script:barMorphScale.ScaleX = 1.0
+        $script:barMorphScale.ScaleY = 1.0
+        $script:baseLeft = [double]$pos.x
+        $script:baseTop = [double]$pos.y
+        Set-CompactWindow
+        Save-Position
+        Write-Log "bar resting side=$normalized x=$([Math]::Round($script:baseLeft,1)) y=$([Math]::Round($script:baseTop,1))"
+    }
+        Update-DockLabel
+        if ($script:panelOpen) { [void](Set-PanelPlacement) }
+    } catch { Write-Log "enter bar failed: $($_.Exception.Message)" }
+}
+
+function Step-BarAnim {
+    try {
+        if ($null -eq $script:barAnim) { return }
+        $a = $script:barAnim
+        $elapsed = ([DateTime]::UtcNow - $a.started).TotalMilliseconds
+        $t = $elapsed / [double]$a.duration
+        if ($t -ge 1.0) {
+            $script:baseLeft = [double]$a.toX
+            $script:baseTop = [double]$a.toY
+            Set-CompactWindow
+            Update-DockLabel
+            if ($null -ne $script:barTimer) { $script:barTimer.Stop() }
+            $script:barAnim = $null
+            Save-Position
+            Write-Log "bar resting side=$($a.side) x=$([Math]::Round($script:baseLeft,1)) y=$([Math]::Round($script:baseTop,1))"
+            return
+        }
+        if ($t -lt 0.0) { $t = 0.0 }
+        $remaining = 1.0 - $t
+        $progress = 1.0 - $remaining * $remaining * $remaining
+        $script:baseLeft = [double]$a.fromX + ([double]$a.toX - [double]$a.fromX) * $progress
+        $script:baseTop = [double]$a.fromY + ([double]$a.toY - [double]$a.fromY) * $progress
+        $script:window.Left = $script:baseLeft
+        $script:window.Top = $script:baseTop
+    } catch {
+        Write-Log "bar animation failed: $($_.Exception.Message)"
+        Stop-BarAnim
+    }
+}
+
+function Exit-BarMode {
+    param([switch]$PreservePosition)
+    Stop-BarAnim -Settle
+    foreach ($prop in @([System.Windows.Media.ScaleTransform]::ScaleXProperty, [System.Windows.Media.ScaleTransform]::ScaleYProperty)) {
+        $script:barMorphScale.BeginAnimation($prop, $null)
+    }
+    $script:barMorphScale.ScaleX = 1.0
+    $script:barMorphScale.ScaleY = 1.0
+    $wasCollapsed = [bool]$script:collapsed
+    $script:collapsed = $false
+    $script:dockSide = ''
+    Set-BarOrientation ''
+    Update-DockLabel
+    $script:barHost.Visibility = [System.Windows.Visibility]::Collapsed
+    $script:ballHost.Visibility = [System.Windows.Visibility]::Visible
+    if (-not $PreservePosition) {
+        $p = Get-ClampedPosition $script:baseLeft $script:baseTop
+        $script:baseLeft = $p.x
+        $script:baseTop = $p.y
+    }
+    if ($null -ne $script:toneCfg) {
+        $brushKey = [string]$script:toneCfg.ball
+        if ($script:ballHover) {
+            $solid = $script:window.FindResource($brushKey + 'Solid')
+            if ($null -ne $solid) { $brushKey = $brushKey + 'Solid' }
+            $script:glassVisual.Opacity = 1.0
+        } else { $script:glassVisual.Opacity = $script:opacityValue }
+        $brush = $script:window.FindResource($brushKey)
+        if ($null -ne $brush) { $script:ball.Fill = $brush }
+    }
+    Set-CompactWindow
+    if ($script:panelOpen) { [void](Set-PanelPlacement) }
+    if ($wasCollapsed) { Write-Log 'bar expanded to ball' }
+}
+
+function Test-CursorOnOverlay {
+    if ($script:hwnd -eq [IntPtr]::Zero) { return $false }
+    if (-not $script:collapsed) { return [DshBallNative]::CursorInWindow($script:hwnd) }
+    try {
+        $scale = Get-DisplayScale
+        $cx = [double][DshBallNative]::CursorX() / [double]$scale.x
+        $cy = [double][DshBallNative]::CursorY() / [double]$scale.y
+        $centerX = $script:baseLeft + $script:W / 2.0
+        $centerY = $script:baseTop + $script:W / 2.0
+        if ($script:barHorizontal) {
+            $overBar = ([Math]::Abs($cx - $centerX) -le ($script:barH / 2.0 + 8.0)) -and ([Math]::Abs($cy - $centerY) -le $script:barHitHalfW)
+        } else {
+            $overBar = ([Math]::Abs($cx - $centerX) -le $script:barHitHalfW) -and ([Math]::Abs($cy - $centerY) -le ($script:barH / 2.0 + 8.0))
+        }
+        if ($overBar) { return $true }
+        if ($script:labelShown -and (Test-DockBadgeHit -CursorX $cx -CursorY $cy -Badge $script:dockBadgeRect -Inflate 4.0)) { return $true }
+        return $false
+    } catch { return $false }
+}
+
+function Stop-DockSnap {
+    param([switch]$Settle)
+    if ($null -ne $script:snapAnim -and $Settle) {
+        $a = $script:snapAnim
+        $script:baseLeft = [double]$a.toX
+        $script:baseTop = [double]$a.toY
+        if ($null -ne $script:snapTimer) { $script:snapTimer.Stop() }
+        $script:snapAnim = $null
+        try { $script:window.Left = $script:baseLeft; $script:window.Top = $script:baseTop } catch { }
+        Enter-BarMode ([string]$a.side) $false
+        return
+    }
+    if ($null -ne $script:snapTimer) { $script:snapTimer.Stop() }
+    $script:snapAnim = $null
+}
+
+function Step-DockSnap {
+    try {
+        if ($null -eq $script:snapAnim) { return }
+        $a = $script:snapAnim
+        $elapsed = ([DateTime]::UtcNow - $a.started).TotalMilliseconds
+        $t = $elapsed / [double]$a.duration
+        if ($t -ge 1.0) {
+            $script:baseLeft = [double]$a.toX
+            $script:baseTop = [double]$a.toY
+            Set-CompactWindow
+            if ($null -ne $script:snapTimer) { $script:snapTimer.Stop() }
+            $script:snapAnim = $null
+            Write-Log "dock reached side=$($a.side), folding"
+            Enter-BarMode ([string]$a.side) $true
+            return
+        }
+        if ($t -lt 0.0) { $t = 0.0 }
+        $remaining = 1.0 - $t
+        $progress = 1.0 - $remaining * $remaining * $remaining
+        $script:baseLeft = [double]$a.fromX + ([double]$a.toX - [double]$a.fromX) * $progress
+        $script:baseTop = [double]$a.fromY + ([double]$a.toY - [double]$a.fromY) * $progress
+        $script:window.Left = $script:baseLeft
+        $script:window.Top = $script:baseTop
+    } catch {
+        Write-Log "dock animation failed: $($_.Exception.Message)"
+        Stop-DockSnap
+    }
+}
+
+function Start-DockSnap([double]$toX, [double]$toY, [string]$side) {
+    Stop-DockSnap
+    $fromX = [double]$script:window.Left
+    $fromY = [double]$script:window.Top
+    $script:dockSide = Normalize-DockSide $side
+    $dx = $toX - $fromX
+    $dy = $toY - $fromY
+    $distance = [Math]::Sqrt($dx * $dx + $dy * $dy)
+    $animate = $distance -ge 0.5
+    if (-not $animate) {
+        Enter-BarMode $script:dockSide $false
+        return
+    }
+    $duration = [Math]::Min(320.0, [Math]::Max(200.0, 165.0 + $distance * 0.8))
+    $script:snapAnim = @{ fromX = $fromX; fromY = $fromY; toX = $toX; toY = $toY; duration = $duration; started = [DateTime]::UtcNow; side = $script:dockSide }
+    $script:snapTimer.Start()
+    Write-Log "dock settling side=$script:dockSide duration=$([Math]::Round($duration,0))ms"
 }
 
 # ---------------------------------------------------------------- panel content
@@ -1241,6 +2354,9 @@ function Show-Panel([string]$mode) {
     if ($script:sessionLocked -or $null -eq $script:snapshot) { return }
     if ($mode -eq 'preview' -and -not $script:showBubble) { return }
     if ($mode -eq 'auto' -and (-not $script:reminderEnabled -or $script:notificationsPaused)) { return }
+    # Never let a hover delay or an arriving reminder unfold a panel beneath
+    # the pointer while the user is holding or dragging the ball / rail.
+    if (($mode -eq 'preview' -or $mode -eq 'auto') -and ($script:dragging -or $script:pressActive)) { return }
     if ($script:panelOpen) { Set-PanelMode $mode; return }
     $script:panelMode = $mode
     $script:pinnedFromMode = ''
@@ -1257,6 +2373,7 @@ function Show-Panel([string]$mode) {
     }
     [void](Set-PanelPlacement)
     $script:panelOpen = $true
+    Update-DockLabel
     $script:panelHover = $false
     $script:previewLeaveSince = [DateTime]::MinValue
     try {
@@ -1328,6 +2445,7 @@ function Hide-Panel {
     try { $script:panelWindow.Hide() } catch { }
     try { $script:panelWindow.IsHitTestVisible = $true } catch { }
     Update-HotState
+    Update-DockLabel
     Write-Log "panel hidden from=$old"
 }
 
@@ -1362,11 +2480,21 @@ function Update-PointerAndTimers {
     try {
         if ($script:sessionLocked) { return }
         $now = [DateTime]::UtcNow
+        # A synthetic / interrupted press may never deliver MouseLeftButtonUp
+        # to the overlay. Reconcile with the real button state so a stale
+        # press can never keep blocking hover previews after a drag.
+        if ($script:pressActive -and (-not $script:dragging) -and ([System.Windows.Input.Mouse]::LeftButton -ne [System.Windows.Input.MouseButtonState]::Pressed)) {
+            $script:pressActive = $false
+            $script:didDrag = $false
+        }
         if ($script:hwnd -ne [IntPtr]::Zero) {
-            $over = [DshBallNative]::CursorInWindow($script:hwnd)
+            $over = Test-CursorOnOverlay
             if ($over -ne $script:pointerOnBall) {
                 $script:pointerOnBall = $over
-                if (-not $over -and $null -ne $script:previewTimer) { $script:previewTimer.Stop() }
+                if ($null -ne $script:previewTimer) {
+                    if (-not $over) { $script:previewTimer.Stop() }
+                    elseif ($script:showBubble -and (-not $script:panelOpen) -and (-not $script:dragging) -and (-not $script:pressActive)) { $script:previewTimer.Stop(); $script:previewTimer.Start() }
+                }
             }
         }
         Update-HotState
@@ -1572,6 +2700,13 @@ function Invoke-BallClick {
 }
 
 function Reset-Position {
+    Stop-DockSnap
+    Stop-BarAnim
+    Stop-DockSquash
+    $script:dockPreviewSide = ''
+    Hide-DockGuideVisual
+    if ($script:collapsed) { Exit-BarMode }
+    $script:dockSide = ''
     $d = Get-DefaultPosition
     Set-CompactPosition $d.x $d.y
     Save-Position
@@ -1596,7 +2731,7 @@ function Handle-Line([string]$line) {
         'config' {
             $script:pendingConfig = $msg
             Apply-Config
-            Write-Log "config size=$script:size opacity=$script:opacityValue showCount=$script:showCount showBubble=$script:showBubble reminderEnabled=$script:reminderEnabled types=$script:notifyWaiting/$script:notifyError/$script:notifyCompleted duration=$script:reminderDuration dshPidKnown=$($script:dshPid -gt 0)"
+            Write-Log "config size=$script:size opacity=$script:opacityValue showCount=$script:showCount showBubble=$script:showBubble edgeSnap=$script:edgeSnap reminderEnabled=$script:reminderEnabled types=$script:notifyWaiting/$script:notifyError/$script:notifyCompleted duration=$script:reminderDuration dshPidKnown=$($script:dshPid -gt 0)"
         }
         'state' {
             $script:clearingNotifications = $false
@@ -1693,6 +2828,7 @@ $itemHide.Add_Click({ try { Hide-ForSession } catch { Write-Log "hide menu: $($_
 [void]$menu.Items.Add($itemReset)
 [void]$menu.Items.Add($itemHide)
 $script:hitBall.ContextMenu = $menu
+$script:barHit.ContextMenu = $menu
 
 function Update-MenuState {
     if ($script:notificationsPaused) { $itemPause.Header = [string]$script:ui.menuResume } else { $itemPause.Header = [string]$script:ui.menuPause }
@@ -1707,17 +2843,18 @@ $menu.Add_Closed({
     Update-HotState
 })
 
-$script:hitBall.Add_MouseEnter({
+foreach ($dragSurface in @($script:hitBall, $script:barHit)) {
+$dragSurface.Add_MouseEnter({
     try {
         $script:pointerOnBall = $true
         Update-HotState
         Write-Log 'hover enter'
-        if ($script:showBubble -and (-not $script:panelOpen)) {
+        if ($script:showBubble -and (-not $script:panelOpen) -and (-not $script:dragging) -and (-not $script:pressActive)) {
             if ($null -ne $script:previewTimer) { $script:previewTimer.Stop(); $script:previewTimer.Start() }
         }
     } catch { Write-Log "mouse enter failed" }
 })
-$script:hitBall.Add_MouseLeave({
+$dragSurface.Add_MouseLeave({
     try {
         $script:pointerOnBall = $false
         if ($null -ne $script:previewTimer) { $script:previewTimer.Stop() }
@@ -1726,16 +2863,18 @@ $script:hitBall.Add_MouseLeave({
         Write-Log 'hover leave'
     } catch { Write-Log "mouse leave failed" }
 })
-$script:hitBall.Add_MouseLeftButtonDown({
+$dragSurface.Add_MouseLeftButtonDown({
     try {
         if ($script:previewTimer -is [System.Windows.Threading.DispatcherTimer]) { $script:previewTimer.Stop() }
+        if ($null -ne $script:snapAnim) { Stop-DockSnap -Settle }
+        Stop-DockSquash
         $script:pressActive = $true
         $script:didDrag = $false
         $script:pressX = [DshBallNative]::CursorX()
         $script:pressY = [DshBallNative]::CursorY()
     } catch { Write-Log 'press tracking failed' }
 })
-$script:hitBall.Add_MouseMove({
+$dragSurface.Add_MouseMove({
     param($s, $e)
     try {
         if (-not $script:pressActive -or $script:didDrag) { return }
@@ -1748,24 +2887,56 @@ $script:hitBall.Add_MouseMove({
             $script:didDrag = $true
             $script:lastClickTicks = 0L
             if ($null -ne $script:singleTimer) { $script:singleTimer.Stop() }
+            # Mark the drag first so pointer polling, MouseEnter and delayed
+            # preview timers cannot reopen the panel while it is being moved.
+            $script:dragging = $true
             if ($script:panelOpen) { Hide-Panel }
+            if ($script:collapsed) { Exit-BarMode -PreservePosition }
             try {
                 $script:window.DragMove()
-                $p = Get-ClampedPosition $script:window.Left $script:window.Top
-                $script:baseLeft = $p.x
-                $script:baseTop = $p.y
-                Set-CompactWindow
-                Save-Position
-                $script:pointerOnBall = [DshBallNative]::CursorInWindow($script:hwnd)
+                $script:dragging = $false
+                $rawX = [double]$script:window.Left
+                $rawY = [double]$script:window.Top
+                $script:baseLeft = $rawX
+                $script:baseTop = $rawY
+                $centerX = $rawX + $script:W / 2.0
+                $centerY = $rawY + $script:W / 2.0
+                $work = Get-MonitorWorkArea $centerX $centerY
+                $sticky = $script:dockPreviewSide -ne ''
+                $threshold = Get-DockThreshold $script:size $sticky
+                $hit = Get-DockHit $centerX $centerY $script:size $work $threshold
+                $side = Select-DockRailSide $hit
+                $script:dockPreviewSide = ''
+                Hide-DockGuideVisual
+                if ($script:edgeSnap -and $side -ne '') {
+                    $pos = Get-DockedWindowPosition -CenterX $centerX -CenterY $centerY -Size $script:size -WindowSize $script:W -Work $work -Side $side -Gap 4.0
+                    if ($null -ne $pos) {
+                        Write-Log "drag released near $side x=$([Math]::Round($centerX,1)) y=$([Math]::Round($centerY,1))"
+                        Start-DockSnap ([double]$pos.x) ([double]$pos.y) $side
+                    }
+                } else {
+                    Stop-DockSnap
+                    $script:dockSide = ''
+                    $p = Get-ClampedPosition $rawX $rawY
+                    $script:baseLeft = $p.x
+                    $script:baseTop = $p.y
+                    Set-CompactWindow
+                    Save-Position
+                    Write-Log "drag completed x=$([Math]::Round($script:baseLeft,1)) y=$([Math]::Round($script:baseTop,1)) dock=none"
+                }
+                $script:pointerOnBall = Test-CursorOnOverlay
                 Update-HotState
-                Write-Log 'drag completed'
-            } catch { Write-Log 'drag move unavailable' }
+            } catch {
+                $script:dragging = $false
+                if ($script:dockPreviewSide -ne '') { $script:dockPreviewSide = ''; Hide-DockGuideVisual }
+                Write-Log "drag move unavailable: $($_.Exception.Message)"
+            }
             $script:pressActive = $false
             $script:didDrag = $false
         }
     } catch { Write-Log 'drag handler failed' }
 })
-$script:hitBall.Add_MouseLeftButtonUp({
+$dragSurface.Add_MouseLeftButtonUp({
     try {
         if (-not $script:pressActive) { return }
         $script:pressActive = $false
@@ -1773,6 +2944,7 @@ $script:hitBall.Add_MouseLeftButtonUp({
         Invoke-BallClick
     } catch { Write-Log 'mouse up failed' }
 })
+}
 
 $script:window.Add_SourceInitialized({
     try {
@@ -1792,6 +2964,26 @@ $script:panelWindow.Add_SourceInitialized({
         Write-Log 'panel source initialized'
     } catch { Write-Log 'panel source initialized failed' }
 })
+$script:guideWindow.Add_SourceInitialized({
+    try {
+        $helper = New-Object System.Windows.Interop.WindowInteropHelper -ArgumentList $script:guideWindow
+        $gh = $helper.Handle
+        $ex = [DshBallNative]::GetWindowLong($gh, -20)
+        $ex = $ex -bor 0x80 -bor 0x08000000 -bor 0x20
+        [void][DshBallNative]::SetWindowLong($gh, -20, $ex)
+        Write-Log 'dock guide source initialized'
+    } catch { Write-Log 'dock guide source initialized failed' }
+})
+$script:labelWindow.Add_SourceInitialized({
+    try {
+        $helper = New-Object System.Windows.Interop.WindowInteropHelper -ArgumentList $script:labelWindow
+        $lh = $helper.Handle
+        $ex = [DshBallNative]::GetWindowLong($lh, -20)
+        $ex = $ex -bor 0x80 -bor 0x08000000 -bor 0x20
+        [void][DshBallNative]::SetWindowLong($lh, -20, $ex)
+        Write-Log 'dock label source initialized'
+    } catch { Write-Log 'dock label source initialized failed' }
+})
 $script:panelWindow.Add_KeyDown({
     param($s, $e)
     try {
@@ -1809,7 +3001,7 @@ $script:window.Add_Loaded({
         $script:previewTimer.Interval = [TimeSpan]::FromMilliseconds(250)
         $script:previewTimer.Add_Tick({
             $script:previewTimer.Stop()
-            if ($script:pointerOnBall -and -not $script:panelOpen) { Show-Panel 'preview' }
+            if ($script:pointerOnBall -and -not $script:panelOpen -and -not $script:dragging -and -not $script:pressActive) { Show-Panel 'preview' }
         })
         $script:singleTimer = New-Object System.Windows.Threading.DispatcherTimer
         $script:singleTimer.Interval = [TimeSpan]::FromMilliseconds(500)
@@ -1823,6 +3015,31 @@ $script:window.Add_Loaded({
             $script:activationTimer.Stop()
             if ($script:activating) { Fail-Activation }
         })
+        $script:guideHideTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:guideHideTimer.Interval = [TimeSpan]::FromMilliseconds(130)
+        $script:guideHideTimer.Add_Tick({
+            $script:guideHideTimer.Stop()
+            if ($script:dockPreviewSide -eq '' -and $script:dockGuideShown) {
+                $script:dockGuideShown = $false
+                try { $script:guideWindow.Hide() } catch { }
+            }
+        })
+        $script:snapTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:snapTimer.Interval = [TimeSpan]::FromMilliseconds(16)
+        $script:snapTimer.Add_Tick({ Step-DockSnap })
+        $script:barTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:barTimer.Interval = [TimeSpan]::FromMilliseconds(16)
+        $script:barTimer.Add_Tick({ Step-BarAnim })
+        $script:dockTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:dockTimer.Interval = [TimeSpan]::FromMilliseconds(16)
+        $script:dockTimer.Add_Tick({
+            if ($script:dragging) { Update-DockPreview }
+            elseif ($script:dockPreviewSide -ne '') {
+                $script:dockPreviewSide = ''
+                Hide-DockGuideVisual
+            }
+        })
+        $script:dockTimer.Start()
         $script:pointerTimer = New-Object System.Windows.Threading.DispatcherTimer
         $script:pointerTimer.Interval = [TimeSpan]::FromMilliseconds(90)
         $script:pointerTimer.Add_Tick({
@@ -1853,6 +3070,13 @@ $script:window.Add_Closed({
         if ($null -ne $script:previewTimer) { $script:previewTimer.Stop() }
         if ($null -ne $script:singleTimer) { $script:singleTimer.Stop() }
         if ($null -ne $script:activationTimer) { $script:activationTimer.Stop() }
+        if ($null -ne $script:snapTimer) { $script:snapTimer.Stop() }
+        if ($null -ne $script:barTimer) { $script:barTimer.Stop() }
+        if ($null -ne $script:dockTimer) { $script:dockTimer.Stop() }
+        if ($null -ne $script:guideHideTimer) { $script:guideHideTimer.Stop() }
+        $script:labelShown = $false
+        try { $script:labelWindow.Close() } catch { }
+        try { $script:guideWindow.Close() } catch { }
         try { $script:panelWindow.Close() } catch { }
         Write-Log 'overlay closed'
     } catch { }

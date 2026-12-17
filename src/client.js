@@ -13,33 +13,35 @@ window.__ModuleLoader__.load({
 
     const NS = 'desktopBallSettings';
     const ROW_KEY = '@dingniuniu/dsh-desktop-ball#dsh-desktop-ball';
-    const FIELDS = ['size', 'opacity', 'showCount', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration'];
+    const FIELDS = ['size', 'opacity', 'showCount', 'edgeSnap', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration'];
     const DEFAULTS = Object.freeze({
-      size: 50, opacity: 0.6, showCount: true, showBubble: true,
+      size: 50, opacity: 0.6, showCount: true, edgeSnap: true, showBubble: true,
       reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true,
       reminderDuration: 10,
     });
     const AUTO_SAVE_DELAY_MS = 250;
 
     const zh = {
-      summary: '调整 DSH 悬浮球外观、通知徽标、通知浮窗、通知类型与自动收起时长。',
+      summary: '调整 DSH 悬浮球外观、贴边竖条、通知徽标、通知浮窗、通知类型与自动收起时长。',
       intro: '修改会自动保存并立即应用，无需重载插件。会话标题只在本机浮窗内存中显示，不写入日志。',
       sizeLabel: '悬浮球直径',
       sizeHint: '范围 48–96 DIP，默认 50。',
       sizeValue: '{value} DIP',
       opacityLabel: '不透明度',
-      opacityHint: '同步控制悬浮球与整张通知浮窗，范围 30%–100%，默认 60%；指针移入后恢复实心。',
+      opacityHint: '同步控制悬浮球、贴边竖条与整张通知浮窗，范围 30%–100%，默认 60%；指针移入后恢复实心。靠边后的透明底通知徽标保持清晰，不随透明度变淡。',
       opacityValue: '{value}%',
       countLabel: '显示通知数',
-      countHint: '在悬浮球右上角只显示通知数量，运行中的任务不计入；为 0 时自动隐藏，超过 99 显示 99+。数字保持清晰，不随球体透明度变淡；悬停悬浮球可展开浮窗查看任务与通知。',
+      countHint: '悬浮球在右上角显示通知数量；靠边收成细条后，改为在朝屏幕内侧的一边显示一枚与细条同向的透明底徽标：纤细的透亮胶囊描边，内部完全透明，白字保持直立并沿细条方向排列，只显示数量数字（如「2」；左右侧条逐位竖排，顶部横条横向排列），以深色投影保持清晰。只统计通知，运行中的任务不计入；为 0 时隐藏，超过 99 显示 99+，徽标保持清晰不随透明度变淡。悬停展开浮窗时通知数直接显示在浮窗中，徽标暂时让位，收起后恢复。',
+      edgeSnapLabel: '靠边吸附',
+      edgeSnapHint: '把悬浮球拖近屏幕左边缘、右边缘或顶部边缘，靠近时出现引导光轨，松手吸附并收成极细的液态玻璃细条：左右两侧竖直，顶部横向，默认直径下约 6 DIP 粗。整条颜色随任务状态变化：空闲烟蓝、思考钴蓝、执行工具青绿、子代理靛紫、等待琥珀、出错绯红，并以流光或呼吸光提示节奏。有通知时，朝屏幕内侧会浮现一枚小巧的透明底描边徽标；浮窗与细条相距 16 DIP。悬停可展开浮窗，拖动细条时浮窗立即收起，拖离边缘恢复为悬浮球。关闭后悬浮球可自由停留在任意位置。',
       bubbleLabel: '悬停气泡',
-      bubbleHint: '鼠标停在球上约 0.25 秒后显示可点击的浮窗；不用固定也能直接交互，点右上角的图钉图标可保持展开（固定后图钉变蓝）。关闭后仍可单击悬浮球打开列表、双击唤回 DSH。',
+      bubbleHint: '鼠标停在悬浮球、贴边竖条或旁边的透明底数字徽标上约 0.25 秒后显示可点击的浮窗；徽标本身保持鼠标穿透，悬浮它也会展开浮窗。不用固定也能直接交互，点右上角的图钉图标可保持展开（固定后图钉变蓝）。关闭后仍可单击悬浮球或竖条打开列表、双击唤回 DSH。',
       reminderLabel: '通知浮窗',
       reminderHint: 'DSH 不在前台时，有新通知自动展开可点击列表，并在底部显示关闭倒计时；关闭后仍可悬停或单击查看、点右上角图钉图标保持展开与双击唤回。',
       waitingLabel: '等待确认 / 回答',
       waitingHint: '会话需要你确认或回答时发出通知。',
       errorLabel: '任务出错',
-      errorHint: '会话出错时发出通知，直到下一次运行开始才解除底层错误状态。',
+      errorHint: '会话出错时发出通知，直到下一次运行开始才解除底层错误状态；点击该会话打开或一键清零可提前解除提醒。',
       completedLabel: '任务完成',
       completedHint: '仅当一轮任务成功完成时发出通知；打开该会话或点「一键清零」后移除。',
       durationLabel: '自动收起',
@@ -61,24 +63,26 @@ window.__ModuleLoader__.load({
     };
 
     const en = {
-      summary: 'Adjust the desktop ball, notification badge, notification panel, notification types and auto-collapse time.',
+      summary: 'Adjust the desktop ball, edge rail, notification badge, notification panel, notification types and auto-collapse time.',
       intro: 'Changes are saved and applied automatically without reloading. Session titles stay in local overlay memory and are never logged.',
       sizeLabel: 'Ball diameter',
       sizeHint: '48–96 DIP, default 50.',
       sizeValue: '{value} DIP',
       opacityLabel: 'Opacity',
-      opacityHint: 'Controls the ball and the entire notification panel together: 30%–100%, default 60%. Hovering makes them solid.',
+      opacityHint: 'Controls the ball, edge rail and the entire notification panel together: 30%–100%, default 60%. Hovering makes them solid. The transparent notification text beside the rail stays crisp regardless of opacity.',
       opacityValue: '{value}%',
       countLabel: 'Show notification count',
-      countHint: 'Show only the notification count at the top-right of the ball; running tasks are not included. Hidden at zero; values above 99 appear as 99+. The digits stay crisp regardless of ball opacity. Hover the ball to see running tasks and notifications in the panel.',
+      countHint: 'The ball shows its count at the top-right. When docked, the count moves into a ghost badge on the desktop-facing side of the rail, aligned with its direction: a slender luminous capsule outline with a completely transparent interior and upright white digits centered top-to-bottom. The badge shows only the number (for example, "2"; multi-digit counts stack vertically), kept readable by a dark shadow. Only notifications count, never running tasks. Hidden at zero; above 99 appears as 99+. The badge stays crisp regardless of opacity. While the hover panel is open, the panel shows the count itself and the side badge yields until the panel closes.',
+      edgeSnapLabel: 'Edge snapping',
+      edgeSnapHint: 'Drag the ball near the left, right or top edge of the screen to reveal a guide light; release to dock and fold it into an ultra-slender liquid-glass rail (about 6 DIP thick at the default ball size): vertical on either side and horizontal along the top. Its whole color follows task state: smoky blue when idle, cobalt while thinking, teal for tools, violet for subagents, amber while waiting and crimson on error, with flowing or pulsing light for rhythm. With notifications, a small transparent outlined badge appears on the inner side; the hover panel sits 16 DIP away. Hover to expand it, and dragging the rail immediately dismisses the panel before restoring the ball away from an edge. When off, the ball stays anywhere.',
       bubbleLabel: 'Hover bubble',
-      bubbleHint: 'Show a clickable panel after hovering about 0.25 s. The panel is interactive without pinning; click the pushpin icon at the top right to keep it open (it turns blue while pinned). Single-click opening and double-click return still work when off.',
+      bubbleHint: 'Show a clickable panel after hovering the ball, the edge rail or its transparent number badge for about 0.25 s. The badge itself stays click-through, yet resting on it opens the panel. The panel is interactive without pinning; click the pushpin icon at the top right to keep it open (it turns blue while pinned). Single-click opening and double-click return still work when off.',
       reminderLabel: 'Notification panel',
       reminderHint: 'Automatically show a clickable list for new notifications while DSH is not in the foreground, with a closing countdown in the footer. When off, hover or click the ball to inspect, click the top-right pushpin icon to keep the panel open, or double-click to return.',
       waitingLabel: 'Waiting for confirmation / answer',
       waitingHint: 'Notify when a session needs your confirmation or answer.',
       errorLabel: 'Task error',
-      errorHint: 'Notify on a session error; the underlying error state stays until the next run starts.',
+      errorHint: 'Notify on a session error; the underlying error state stays until the next run starts. Opening that session or clear-all dismisses the reminder early.',
       completedLabel: 'Task completed',
       completedHint: 'Notify only when a turn completes successfully; opening the session or choosing Clear all dismisses it.',
       durationLabel: 'Auto-collapse',
@@ -282,6 +286,7 @@ window.__ModuleLoader__.load({
       const sizeId = baseId + '-size';
       const opacityId = baseId + '-opacity';
       const countId = baseId + '-count';
+      const edgeId = baseId + '-edge';
       const bubbleId = baseId + '-bubble';
       const reminderId = baseId + '-reminder';
       const waitingId = baseId + '-waiting';
@@ -329,6 +334,14 @@ window.__ModuleLoader__.load({
             checked: current.showCount,
             disabled,
             onChange: (value) => edit('showCount', value),
+          }),
+          h(ToggleRow, {
+            id: edgeId,
+            label: t('edgeSnapLabel'),
+            hint: t('edgeSnapHint'),
+            checked: current.edgeSnap,
+            disabled,
+            onChange: (value) => edit('edgeSnap', value),
           }),
           h(ToggleRow, {
             id: bubbleId,
