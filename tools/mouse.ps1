@@ -28,6 +28,17 @@ switch ($Action) {
     Start-Sleep -Milliseconds 60
     [TestMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
   }
+  'doubleclick' {
+    [TestMouse]::SetCursorPos($X, $Y) | Out-Null
+    Start-Sleep -Milliseconds 120
+    [TestMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 45
+    [TestMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 90
+    [TestMouse]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 45
+    [TestMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+  }
   'rightclick' {
     [TestMouse]::SetCursorPos($X, $Y) | Out-Null
     Start-Sleep -Milliseconds 150

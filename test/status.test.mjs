@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAggregator, STATE_RANK, LABELS } from '../status.js';
+import { createAggregator, buildPanel, STATE_RANK, LABELS } from '../status.js';
 
 function make(clock = { t: 1000 }) {
   return { agg: createAggregator({ now: () => clock.t }), clock };
@@ -210,4 +210,158 @@ test('garbage ids are ignored safely', () => {
   agg.toolEnd(null);
   assert.equal(agg.snapshot().total, 0);
   assert.equal(agg.snapshot().state, 'idle');
+});
+
+test('only an explicit completed turn reason creates a completion reminder', () => {
+  const clock = { t: 1000 };
+  const { agg } = make(clock);
+  for (const kind of ['aborted', 'blocked', 'max-tokens', 'interrupted', 'forked']) {
+    agg.ensure('a');
+    agg.setStatus('a', 'running');
+    clock.t += 100;
+    agg.endTurn('a', { kind });
+    agg.setStatus('a', 'idle');
+    assert.equal(agg.view().sessions[0].reminder, null, kind);
+    assert.equal(agg.view().sessions[0].tone, 'idle', kind);
+  }
+  agg.setStatus('a', 'running');
+  clock.t = 3000;
+  agg.endTurn('a', { kind: 'completed' });
+  agg.setStatus('a', 'idle');
+  const row = agg.view().sessions[0];
+  assert.equal(row.reminder, 'completed');
+  assert.equal(row.tone, 'completed');
+  assert.equal(row.isRunning, false);
+  assert.equal(row.at, 3000);
+  assert.equal(agg.snapshot().state, 'idle');
+  assert.equal(agg.snapshot().running, 0);
+  assert.equal(agg.snapshot().idle, 1);
+});
+
+test('view shows completion immediately at a turn boundary even before idle status', () => {
+  const { agg } = make();
+  agg.setStatus('a', 'running');
+  agg.endTurn('a', { kind: 'completed' });
+  assert.equal(agg.view().sessions[0].reminder, 'completed');
+  assert.equal(agg.view().sessions[0].isRunning, false);
+  assert.equal(agg.snapshot().running, 0);
+  // A new run clears the old completion reminder.
+  agg.setStatus('a', 'running');
+  assert.equal(agg.view().sessions[0].reminder, null);
+  assert.equal(agg.view().sessions[0].isRunning, true);
+});
+
+test('an error turn reason is recorded even if agent/error was not observed', () => {
+  const { agg } = make();
+  agg.setStatus('a', 'running');
+  agg.endTurn('a', { kind: 'error', error: { message: 'private failure' } });
+  agg.setStatus('a', 'idle');
+  const row = agg.view().sessions[0];
+  assert.equal(row.reminder, 'error');
+  assert.equal(row.label, LABELS.error);
+  assert.equal(row.isRunning, false);
+  assert.equal(agg.snapshot().state, 'error');
+  assert.ok(!JSON.stringify(agg.view()).includes('private failure'));
+});
+
+test('acknowledge clears only an unread completion and leaves errors/waiting intact', () => {
+  const { agg } = make();
+  agg.setStatus('a', 'running');
+  agg.endTurn('a', { kind: 'completed' });
+  assert.equal(agg.acknowledge('a'), true);
+  assert.equal(agg.acknowledge('a'), false);
+  assert.equal(agg.view().sessions[0].reminder, null);
+  assert.equal(agg.acknowledge('missing'), false);
+  agg.setStatus('b', 'running');
+  agg.waitStart('b', 'approval');
+  assert.equal(agg.acknowledge('b'), false);
+  assert.equal(agg.view().sessions.find(r => r.id === 'b').reminder, 'waiting');
+  agg.waitEnd('b', 'approval');
+  agg.endTurn('b', { kind: 'error' });
+  agg.setStatus('b', 'idle');
+  assert.equal(agg.acknowledge('b'), false);
+  assert.equal(agg.view().sessions.find(r => r.id === 'b').reminder, 'error');
+});
+
+test('wait kinds label approval, question and generic waits without losing balance', () => {
+  const { agg } = make();
+  agg.waitStart('a', 'question');
+  assert.equal(agg.view().sessions[0].waitKind, 'question');
+  assert.equal(agg.view().sessions[0].label, LABELS.waitQuestion);
+  agg.waitStart('a', 'approval');
+  assert.equal(agg.view().sessions[0].waitKind, 'approval');
+  assert.equal(agg.view().sessions[0].label, LABELS.waitApproval);
+  agg.waitEnd('a', 'question');
+  assert.equal(agg.inspect('a').waiting, 1);
+  assert.equal(agg.view().sessions[0].waitKind, 'approval');
+  agg.waitEnd('a', 'approval');
+  assert.equal(agg.inspect('a').waiting, 0);
+  agg.waitEnd('a', 'approval');
+  assert.equal(agg.inspect('a').waiting, 0);
+  agg.waitStart('a');
+  assert.equal(agg.view().sessions[0].waitKind, 'general');
+  assert.equal(agg.view().sessions[0].label, LABELS.waitGeneral);
+});
+
+test('titles are normalized metadata and stay out of the legacy snapshot', () => {
+  const clock = { t: 1000 };
+  const { agg } = make(clock);
+  agg.ensure('secret-id');
+  assert.equal(agg.setMeta('secret-id', { title: '  第一行\n\t第二行  ', createdAt: 900 }), true);
+  clock.t = 5000;
+  assert.equal(agg.setMeta('secret-id', { title: '第一行 第二行' }), false);
+  const row = agg.view().sessions[0];
+  assert.equal(row.id, 'secret-id');
+  assert.equal(row.title, '第一行 第二行');
+  assert.equal(row.createdAt, 900);
+  assert.equal(row.at, 1000, 'title refresh must not reorder by row activity');
+  const generic = JSON.stringify(agg.snapshot());
+  assert.ok(!generic.includes('secret-id'));
+  assert.ok(!generic.includes('第一行'));
+});
+
+test('buildPanel filters enabled reminder types and separates reminders from running tasks', () => {
+  const clock = { t: 1000 };
+  const { agg } = make(clock);
+  agg.setStatus('run', 'running');
+  agg.toolStart('run', 'secret-tool');
+  agg.setStatus('waiting', 'running');
+  agg.waitStart('waiting', 'approval');
+  agg.setStatus('error', 'running');
+  agg.endTurn('error', { kind: 'error' });
+  agg.setStatus('done', 'running');
+  clock.t = 2000;
+  agg.endTurn('done', { kind: 'completed' });
+  agg.setStatus('done', 'idle');
+  agg.ensure('idle');
+
+  const all = buildPanel(agg.view().sessions);
+  assert.equal(all.reminderCount, 3);
+  assert.equal(all.runningCount, 1);
+  assert.deepEqual(all.rows.map(r => r.tone), ['waiting', 'error', 'completed', 'tool']);
+  assert.deepEqual(all.rows.map(r => r.group), ['reminder', 'reminder', 'reminder', 'running']);
+  assert.ok(!JSON.stringify(all).includes('secret-tool'));
+
+  const filtered = buildPanel(agg.view().sessions, { notifyWaiting: true, notifyError: false, notifyCompleted: false });
+  assert.equal(filtered.reminderCount, 1);
+  assert.equal(filtered.runningCount, 1);
+  assert.deepEqual(filtered.rows.map(r => r.tone), ['waiting', 'tool']);
+
+  const none = buildPanel(agg.view().sessions, { notifyWaiting: false, notifyError: false, notifyCompleted: false });
+  assert.equal(none.reminderCount, 0);
+  assert.deepEqual(none.rows.map(r => r.group), ['running']);
+});
+
+test('buildPanel sorts same-group reminders newest first and ignores malformed rows', () => {
+  const rows = [
+    { id: 'old', reminder: 'completed', at: 10, isRunning: false },
+    { id: 'new', reminder: 'completed', at: 20, isRunning: false },
+    { id: 'run', reminder: null, at: 99, isRunning: true },
+    null,
+    { id: '' },
+  ];
+  const result = buildPanel(rows);
+  assert.deepEqual(result.rows.map(r => r.id), ['new', 'old', 'run']);
+  assert.equal(result.reminderCount, 2);
+  assert.equal(result.runningCount, 1);
 });

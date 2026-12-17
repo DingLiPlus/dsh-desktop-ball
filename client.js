@@ -15,16 +15,31 @@ window.__ModuleLoader__.load({
     const ROW_KEY = '@dingniuniu/dsh-desktop-ball#dsh-desktop-ball';
 
     const zh = {
-      summary: '调整 DSH 悬浮球的直径、不透明度与悬停气泡。',
-      intro: '修改保存后立即应用到桌面上的悬浮球，无需重载插件。',
+      summary: '调整 DSH 悬浮球外观、提醒浮窗、提醒类型与自动收起时长。',
+      intro: '修改保存后立即应用到桌面上的悬浮球与提醒浮窗，无需重载插件。会话标题只在本机浮窗内存中显示，不写入日志。',
       sizeLabel: '悬浮球直径',
       sizeHint: '范围 48–96 DIP，默认 50。',
       sizeValue: '{value} DIP',
       opacityLabel: '不透明度',
-      opacityHint: '范围 30%–100%，默认 60%；数值越低越淡。',
+      opacityHint: '同步控制悬浮球与浮窗外壳，范围 30%–100%，默认 60%；文字始终不透明。',
       opacityValue: '{value}%',
       bubbleLabel: '悬停气泡',
-      bubbleHint: '鼠标停在球上时显示状态气泡；关闭后仍可拖动和右键菜单。',
+      bubbleHint: '鼠标停在球上约 0.25 秒后显示只读预览；关闭后仍可单击固定列表、双击唤回 DSH。',
+      reminderLabel: '提醒浮窗',
+      reminderHint: 'DSH 不在前台时，有新提醒自动展开可操作列表；关闭后仍可手动悬停预览、单击固定与双击唤回。',
+      waitingLabel: '等待确认 / 回答',
+      waitingHint: '会话需要你确认或回答时提醒。',
+      errorLabel: '任务出错',
+      errorHint: '会话出错时提醒，直到下一次运行开始才解除。',
+      completedLabel: '任务完成',
+      completedHint: '仅当一轮任务成功完成时提醒；打开该会话后视为已读。',
+      durationLabel: '自动收起',
+      durationHint: '悬停、键盘操作或滚动列表时暂停计时；超时只收起，不视为已处理。',
+      duration5: '5 秒',
+      duration10: '10 秒',
+      duration20: '20 秒',
+      duration30: '30 秒',
+      durationNever: '不自动收起',
       save: '保存',
       saving: '正在保存…',
       discard: '撤销修改',
@@ -37,16 +52,31 @@ window.__ModuleLoader__.load({
     };
 
     const en = {
-      summary: 'Adjust the desktop ball diameter, opacity and hover bubble.',
-      intro: 'Saved changes apply to the desktop ball immediately; the plugin is not reloaded.',
+      summary: 'Adjust the desktop ball, reminder panel, reminder types and auto-collapse time.',
+      intro: 'Saved changes apply immediately to the desktop ball and reminder panel without reloading. Session titles stay in local overlay memory and are never logged.',
       sizeLabel: 'Ball diameter',
       sizeHint: '48–96 DIP, default 50.',
       sizeValue: '{value} DIP',
       opacityLabel: 'Opacity',
-      opacityHint: '30%–100%, default 60%. Lower values make the ball fainter.',
+      opacityHint: 'Controls both the ball and the panel shell: 30%–100%, default 60%. Text stays opaque.',
       opacityValue: '{value}%',
       bubbleLabel: 'Hover bubble',
-      bubbleHint: 'Show the status bubble while hovering the ball. Dragging and the context menu stay available when off.',
+      bubbleHint: 'Show a read-only preview after hovering about 0.25 s. Single-click pinning and double-click return still work when off.',
+      reminderLabel: 'Reminder panel',
+      reminderHint: 'Automatically show an actionable list for new reminders while DSH is not in the foreground. Manual hover, pinning and double-click return still work when off.',
+      waitingLabel: 'Waiting for confirmation / answer',
+      waitingHint: 'Remind when a session needs your confirmation or answer.',
+      errorLabel: 'Task error',
+      errorHint: 'Remind on a session error; the reminder stays until the next run starts.',
+      completedLabel: 'Task completed',
+      completedHint: 'Remind only when a turn completes successfully; opening the session marks it read.',
+      durationLabel: 'Auto-collapse',
+      durationHint: 'Timer pauses while hovering, using the keyboard or scrolling. Collapsing is not the same as resolving.',
+      duration5: '5 seconds',
+      duration10: '10 seconds',
+      duration20: '20 seconds',
+      duration30: '30 seconds',
+      durationNever: 'Never auto-collapse',
       save: 'Save',
       saving: 'Saving…',
       discard: 'Discard changes',
@@ -69,6 +99,8 @@ window.__ModuleLoader__.load({
       '.dsb-control{display:flex;align-items:center;gap:10px;flex:none}',
       '.dsb-range{width:150px;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}',
       '.dsb-range:disabled{opacity:.5;cursor:default}',
+      '.dsb-select{height:30px;min-width:122px;padding:0 8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-primary);color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer}',
+      '.dsb-select:disabled{opacity:.45;cursor:default}',
       '.dsb-value{min-width:62px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}',
       '.dsb-switch{position:relative;display:inline-flex;align-items:center;width:34px;height:20px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l3);cursor:pointer;transition:background .15s ease;flex:none}',
       '.dsb-switch:disabled{opacity:.45;cursor:default}',
@@ -97,10 +129,16 @@ window.__ModuleLoader__.load({
 
     function normalizeValues(value) {
       const v = value !== null && typeof value === 'object' ? value : {};
+      const duration = Number(v.reminderDuration);
       return {
         size: Math.round(clampNumber(v.size, 48, 96, 50)),
         opacity: Math.round(clampNumber(v.opacity, 0.3, 1, 0.6) * 100) / 100,
         showBubble: v.showBubble === undefined ? true : Boolean(v.showBubble),
+        reminderEnabled: v.reminderEnabled === undefined ? true : Boolean(v.reminderEnabled),
+        notifyWaiting: v.notifyWaiting === undefined ? true : Boolean(v.notifyWaiting),
+        notifyError: v.notifyError === undefined ? true : Boolean(v.notifyError),
+        notifyCompleted: v.notifyCompleted === undefined ? true : Boolean(v.notifyCompleted),
+        reminderDuration: [0, 5, 10, 20, 30].includes(duration) ? duration : 10,
       };
     }
 
@@ -140,6 +178,23 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function SelectRow({ id, label, hint, value, options, disabled, onChange }) {
+      const hintId = id + '-hint';
+      return h('div', { className: 'dsb-row' },
+        h('div', { className: 'dsb-text' },
+          h('label', { className: 'dsb-label', htmlFor: id }, label),
+          h('p', { className: 'dsb-hint', id: hintId }, hint),
+        ),
+        h('div', { className: 'dsb-control' },
+          h('select', {
+            className: 'dsb-select', id, value: String(value),
+            'aria-describedby': hintId, disabled,
+            onChange: (event) => onChange(Number(event.target.value)),
+          }, options.map((option) => h('option', { key: String(option.value), value: String(option.value) }, option.label))),
+        ),
+      );
+    }
+
     function Note({ text }) {
       return h('div', { className: 'dsb-root' },
         h('style', null, CSS),
@@ -164,9 +219,8 @@ window.__ModuleLoader__.load({
       }, [revision]);
 
       const current = draft === null ? saved : draft;
-      const dirty = draft !== null && (
-        current.size !== saved.size || current.opacity !== saved.opacity || current.showBubble !== saved.showBubble
-      );
+      const fields = ['size', 'opacity', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration'];
+      const dirty = draft !== null && fields.some((field) => current[field] !== saved[field]);
 
       const edit = useCallback((field, value) => {
         setMessage(null);
@@ -181,9 +235,9 @@ window.__ModuleLoader__.load({
       const save = useCallback(async () => {
         if (!dirty || saving || !writable || !form) return;
         const ops = [];
-        if (current.size !== saved.size) ops.push({ op: 'set', path: ['size'], value: current.size });
-        if (current.opacity !== saved.opacity) ops.push({ op: 'set', path: ['opacity'], value: current.opacity });
-        if (current.showBubble !== saved.showBubble) ops.push({ op: 'set', path: ['showBubble'], value: current.showBubble });
+        for (const field of fields) {
+          if (current[field] !== saved[field]) ops.push({ op: 'set', path: [field], value: current[field] });
+        }
         if (ops.length === 0) return;
         setSaving(true);
         setMessage(null);
@@ -204,6 +258,18 @@ window.__ModuleLoader__.load({
       const sizeId = baseId + '-size';
       const opacityId = baseId + '-opacity';
       const bubbleId = baseId + '-bubble';
+      const reminderId = baseId + '-reminder';
+      const waitingId = baseId + '-waiting';
+      const errorId = baseId + '-error';
+      const completedId = baseId + '-completed';
+      const durationId = baseId + '-duration';
+      const durationOptions = [
+        { value: 5, label: t('duration5') },
+        { value: 10, label: t('duration10') },
+        { value: 20, label: t('duration20') },
+        { value: 30, label: t('duration30') },
+        { value: 0, label: t('durationNever') },
+      ];
       const messageText = message === 'saved' ? t('saved') : message === 'saveFailed' ? t('saveFailed') : dirty ? t('dirty') : !writable ? t('readonly') : '';
       const messageClass = 'dsb-msg' + (message === 'saved' ? ' dsb-msg-ok' : message === 'saveFailed' ? ' dsb-msg-err' : '');
 
@@ -239,6 +305,47 @@ window.__ModuleLoader__.load({
             disabled,
             onChange: (value) => edit('showBubble', value),
           }),
+          h(ToggleRow, {
+            id: reminderId,
+            label: t('reminderLabel'),
+            hint: t('reminderHint'),
+            checked: current.reminderEnabled,
+            disabled,
+            onChange: (value) => edit('reminderEnabled', value),
+          }),
+          h(ToggleRow, {
+            id: waitingId,
+            label: t('waitingLabel'),
+            hint: t('waitingHint'),
+            checked: current.notifyWaiting,
+            disabled,
+            onChange: (value) => edit('notifyWaiting', value),
+          }),
+          h(ToggleRow, {
+            id: errorId,
+            label: t('errorLabel'),
+            hint: t('errorHint'),
+            checked: current.notifyError,
+            disabled,
+            onChange: (value) => edit('notifyError', value),
+          }),
+          h(ToggleRow, {
+            id: completedId,
+            label: t('completedLabel'),
+            hint: t('completedHint'),
+            checked: current.notifyCompleted,
+            disabled,
+            onChange: (value) => edit('notifyCompleted', value),
+          }),
+          h(SelectRow, {
+            id: durationId,
+            label: t('durationLabel'),
+            hint: t('durationHint'),
+            value: current.reminderDuration,
+            options: durationOptions,
+            disabled,
+            onChange: (value) => edit('reminderDuration', value),
+          }),
         ),
         h('div', { className: 'dsb-footer' },
           h('button', {
@@ -261,7 +368,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'uiWorkspace'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }));
         ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
@@ -269,6 +376,71 @@ window.__ModuleLoader__.load({
           key: ROW_KEY,
           locale: NS,
         }, DesktopBallSettings));
+
+        // The overlay's row clicks arrive as validated activation commands
+        // through this same-origin, authenticated DSH route. Only the native
+        // Client navigation service is used: no prompt is sent, no session is
+        // modified and the selected conversation is not recreated.
+        ctx.effect(() => {
+          let disposed = false;
+          const controller = new AbortController();
+          const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const COMMAND_URL = '/__dsh/desktop-ball/commands';
+          const ACK_URL = '/__dsh/desktop-ball/ack';
+
+          async function acknowledge(requestId, ok) {
+            if (disposed || typeof requestId !== 'string' || requestId.length === 0) return;
+            try {
+              await fetch(ACK_URL, {
+                method: 'POST',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ requestId, ok, reason: ok ? '' : 'navigation-failed' }),
+                signal: controller.signal,
+              });
+            } catch { /* the Host timeout reports failure to the overlay */ }
+          }
+
+          async function poll() {
+            while (!disposed) {
+              try {
+                const response = await fetch(COMMAND_URL, {
+                  method: 'GET',
+                  credentials: 'same-origin',
+                  cache: 'no-store',
+                  signal: controller.signal,
+                });
+                if (disposed) break;
+                if (response.status === 204) continue;
+                if (!response.ok) { await delay(response.status === 401 || response.status === 403 ? 1500 : 1000); continue; }
+                const command = await response.json();
+                if (disposed) break;
+                if (command && command.type === 'activate' && typeof command.sessionId === 'string' && command.sessionId.length > 0) {
+                  let ok = false;
+                  try {
+                    const workspace = ctx.uiWorkspace || ctx.get('uiWorkspace');
+                    if (!workspace || typeof workspace.openSession !== 'function') throw new Error('uiWorkspace unavailable');
+                    workspace.openSession(command.sessionId);
+                    ok = true;
+                  } catch {
+                    ok = false;
+                  }
+                  await acknowledge(command.requestId, ok);
+                }
+              } catch {
+                if (disposed) break;
+                await delay(1000);
+              }
+            }
+          }
+
+          void poll();
+          return () => {
+            disposed = true;
+            controller.abort();
+          };
+        });
       },
     };
   },

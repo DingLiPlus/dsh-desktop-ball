@@ -1,7 +1,7 @@
 {
   "name": "@dingniuniu/dsh-desktop-ball",
-  "version": "0.1.0",
-  "description": "Windows 桌面悬浮球：聚合展示 DSH 会话运行状态",
+  "version": "0.2.0",
+  "description": "Windows 桌面液态玻璃悬浮球与可操作提醒浮窗：查看 DSH 会话状态、提醒，并点击切回对应会话",
   "license": "MIT",
   "author": "Darli Ding",
   "homepage": "https://github.com/DingLiPlus/dsh-desktop-ball#readme",
@@ -19,6 +19,9 @@
     "desktop",
     "floating-ball",
     "status",
+    "notification",
+    "reminder",
+    "glassmorphism",
     "wpf",
     "windows",
     "liquid-glass"
@@ -36,6 +39,7 @@
   },
   "files": [
     "host.js",
+    "bridge.js",
     "client.js",
     "status.js",
     "overlay.ps1",

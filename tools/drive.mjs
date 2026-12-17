@@ -18,19 +18,28 @@ const cmdFile = join(here, '.drive-command.txt');
 function sample(tone) {
   const now = Date.now();
   const base = { type: 'state', tone, ts: now };
+  const row = (id, title, rowTone, label, reminder, extra = {}) => ({
+    id, title, createdAt: now - 600000, state: reminder ? (reminder === 'error' ? 'error' : reminder === 'waiting' ? 'waiting' : 'idle') : 'running',
+    tone: rowTone, label, reminder, waitKind: null, at: now - 8000, isRunning: !reminder, group: reminder ? 'reminder' : 'running', rank: 0, ...extra,
+  });
   switch (tone) {
     case 'idle':
-      return { ...base, state: 'idle', detail: '空闲', running: 0, waiting: 0, error: 0, idle: 2, total: 2, activity: null };
+      return { ...base, state: 'idle', detail: '空闲', running: 0, waiting: 0, error: 0, idle: 2, total: 2, activity: null, runningCount: 0, reminderCount: 0, rows: [] };
     case 'thinking':
-      return { ...base, state: 'running', detail: '思考中', running: 1, waiting: 0, error: 0, idle: 2, total: 3, activity: { kind: 'thinking', label: '思考中', at: now - 4000 } };
+      return { ...base, state: 'running', detail: '思考中', running: 1, waiting: 0, error: 0, idle: 2, total: 3, activity: { kind: 'thinking', label: '思考中', at: now - 4000 }, runningCount: 1, reminderCount: 0,
+        rows: [row('demo-run-1', '整理 0.2.0 版本发布说明与变更记录', 'thinking', '思考中', null, { at: now - 4000 })] };
     case 'tool':
-      return { ...base, state: 'running', detail: '执行工具', running: 2, waiting: 0, error: 0, idle: 1, total: 3, activity: { kind: 'tool', label: '执行工具', at: now - 8000 } };
+      return { ...base, state: 'running', detail: '执行工具', running: 2, waiting: 0, error: 0, idle: 1, total: 3, activity: { kind: 'tool', label: '执行工具', at: now - 8000 }, runningCount: 2, reminderCount: 0,
+        rows: [row('demo-run-2', '构建 Windows 桌面版安装包', 'tool', '执行工具', null, { at: now - 8000 }), row('demo-run-1', '整理 0.2.0 版本发布说明与变更记录', 'thinking', '思考中', null, { at: now - 4000 })] };
     case 'subagent':
-      return { ...base, state: 'running', detail: '子代理工作中', running: 1, waiting: 0, error: 0, idle: 1, total: 2, activity: { kind: 'subagent', label: '子代理工作中', at: now - 12000 } };
+      return { ...base, state: 'running', detail: '子代理工作中', running: 1, waiting: 0, error: 0, idle: 1, total: 2, activity: { kind: 'subagent', label: '子代理工作中', at: now - 12000 }, runningCount: 1, reminderCount: 0,
+        rows: [row('demo-run-3', '探索会话切换接口与键盘导航', 'subagent', '子代理工作中', null, { at: now - 12000 })] };
     case 'waiting':
-      return { ...base, state: 'waiting', detail: '等待你处理', running: 2, waiting: 1, error: 0, idle: 1, total: 4, activity: { kind: 'wait', label: '等待你处理', at: now - 3000 } };
+      return { ...base, state: 'waiting', detail: '等待你处理', running: 2, waiting: 1, error: 0, idle: 1, total: 4, activity: { kind: 'wait', label: '等待你处理', at: now - 3000 }, runningCount: 2, reminderCount: 1,
+        rows: [row('demo-wait-1', '发布前确认：覆盖云端配置并同步更新到 npm', 'waiting', '等待确认', 'waiting', { waitKind: 'approval', at: now - 3000 }), row('demo-run-2', '整理 0.2.0 版本发布说明与变更记录', 'tool', '执行工具', null, { at: now - 8000 }), row('demo-run-1', '审查会话切换桥接实现', 'thinking', '思考中', null, { at: now - 4000 })] };
     case 'error':
-      return { ...base, state: 'error', detail: '出错', running: 0, waiting: 0, error: 1, idle: 2, total: 3, activity: { kind: 'error', label: '出错', at: now - 65000 } };
+      return { ...base, state: 'error', detail: '出错', running: 1, waiting: 0, error: 1, idle: 1, total: 3, activity: { kind: 'error', label: '出错', at: now - 65000 }, runningCount: 1, reminderCount: 2,
+        rows: [row('demo-error-1', '构建 Windows 桌面版安装包', 'error', '出错', 'error', { at: now - 65000 }), row('demo-done-1', '完善液态玻璃提醒浮窗的交互体验', 'completed', '已完成', 'completed', { at: now - 120000 }), row('demo-run-1', '整理 0.2.0 版本发布说明与变更记录', 'thinking', '思考中', null, { at: now - 4000 })] };
     default:
       return null;
   }
@@ -47,7 +56,7 @@ function send(obj) {
   child.stdin.write(JSON.stringify(obj) + '\n');
 }
 function sendConfig() {
-  send({ type: 'config', size: 50, opacity: 0.6, showBubble: true });
+  send({ type: 'config', size: 50, opacity: 0.6, showBubble: true, reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true, reminderDuration: 10, dshPid: 0 });
 }
 let outBuf = '';
 child.stdout.setEncoding('utf8');

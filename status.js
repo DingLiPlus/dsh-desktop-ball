@@ -1,10 +1,14 @@
 /**
  * Pure aggregation state machine for the DSH desktop status ball.
  *
- * Inputs are the Host events the plugin subscribes to; the output is one global
- * snapshot. No IO, no timers, no DSH imports — unit-testable with `node --test`.
+ * Inputs are the Host events the plugin subscribes to; the outputs are:
+ *  - snapshot(): the legacy counts-only snapshot (no session-identifying data);
+ *  - view(): rich in-memory rows for the local overlay only;
+ *  - buildPanel(): reminder/running rows after applying the user's fixed filters.
  *
- * Priority: waiting > error > running > idle.
+ * No IO, no timers, no DSH imports — unit-testable with `node --test`.
+ * Priority: waiting > error > running > idle. A successful turn produces a
+ * separate "completed, unread" reminder; it is never inferred from going idle.
  */
 
 export const STATE_RANK = Object.freeze({ idle: 0, running: 1, error: 2, waiting: 3 });
@@ -15,15 +19,32 @@ export const LABELS = Object.freeze({
   tool: '执行工具',
   subagent: '子代理工作中',
   waiting: '等待你处理',
+  waitApproval: '等待确认',
+  waitQuestion: '等待回答',
+  waitGeneral: '等待处理',
   error: '出错',
+  completed: '已完成',
   running: '运行中',
 });
+
+const WAIT_KINDS = new Set(['approval', 'question', 'general']);
+const REMINDER_RANK = Object.freeze({ waiting: 0, error: 1, completed: 2, running: 3 });
+
+function cleanId(id) {
+  return typeof id === 'string' && id.length > 0;
+}
+
+function cleanTitle(value) {
+  if (typeof value !== 'string') return '';
+  // Single-line display title only; cap the in-memory copy as a safety bound.
+  return value.replace(/\s+/g, ' ').trim().slice(0, 160);
+}
 
 /**
  * @param {{ now?: () => number }} [options]
  */
 export function createAggregator({ now = () => Date.now() } = {}) {
-  /** @type {Map<string, {status: 'idle'|'running', tools: number, waiting: number, error: boolean, subagents: Set<string>, lastTool: string|null}>} */
+  /** @type {Map<string, any>} */
   const sessions = new Map();
   /** @type {{kind: string, label: string, at: number} | null} */
   let activity = null;
@@ -33,7 +54,12 @@ export function createAggregator({ now = () => Date.now() } = {}) {
   function slot(id) {
     let s = sessions.get(id);
     if (s === undefined) {
-      s = { status: 'idle', tools: 0, waiting: 0, error: false, subagents: new Set(), lastTool: null };
+      const t = now();
+      s = {
+        status: 'idle', tools: 0, waiting: 0, waitKinds: [], error: false, errorAt: 0,
+        completedAt: 0, completedUnread: false, subagents: new Set(), lastTool: null,
+        title: '', createdAt: 0, updatedAt: t, runningAt: 0,
+      };
       sessions.set(id, s);
     }
     return s;
@@ -44,7 +70,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
   }
 
   function ensure(id) {
-    if (typeof id !== 'string' || id.length === 0) return null;
+    if (!cleanId(id)) return false;
     if (sessions.has(id)) return false;
     slot(id);
     return true;
@@ -54,103 +80,193 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     sessions.delete(id);
   }
 
-  function setStatus(id, status) {
-    if (typeof id !== 'string' || id.length === 0) return;
+  /** Store only the single-line title and creation time; never any message text. */
+  function setMeta(id, meta) {
+    if (!cleanId(id) || meta === null || typeof meta !== 'object') return false;
     const s = slot(id);
+    let changed = false;
+    if (meta.title !== undefined) {
+      const next = cleanTitle(meta.title);
+      if (next !== s.title) { s.title = next; changed = true; }
+    }
+    if (Number.isFinite(Number(meta.createdAt))) {
+      const createdAt = Number(meta.createdAt);
+      if (createdAt !== s.createdAt) { s.createdAt = createdAt; changed = true; }
+    }
+    return changed;
+  }
+
+  function setStatus(id, status) {
+    if (!cleanId(id)) return;
+    const s = slot(id);
+    const t = now();
     if (status === 'running') {
       const wasRunning = s.status === 'running';
       s.status = 'running';
       s.error = false;
+      s.errorAt = 0;
+      s.completedUnread = false;
+      s.completedAt = 0;
+      if (!wasRunning) { s.runningAt = t; s.updatedAt = t; }
       if (!wasRunning && s.tools === 0 && s.waiting === 0 && s.subagents.size === 0) {
         touch('thinking', LABELS.thinking);
       }
     } else if (status === 'idle') {
+      if (s.status !== 'idle' || s.tools > 0 || s.waiting > 0 || s.subagents.size > 0) s.updatedAt = t;
       s.status = 'idle';
       s.tools = 0;
       s.waiting = 0;
+      s.waitKinds = [];
       s.subagents.clear();
       s.lastTool = null;
     }
   }
 
   function toolStart(id, toolName) {
-    if (typeof id !== 'string' || id.length === 0) return;
+    if (!cleanId(id)) return;
     const s = slot(id);
     s.tools += 1;
     s.lastTool = typeof toolName === 'string' && toolName.length > 0 ? toolName : null;
+    s.updatedAt = now();
     touch('tool', LABELS.tool);
   }
 
   function toolEnd(id) {
-    if (typeof id !== 'string' || id.length === 0) return;
+    if (!cleanId(id)) return;
     const s = sessions.get(id);
     if (s === undefined) return;
     s.tools = Math.max(0, s.tools - 1);
+    s.updatedAt = now();
   }
 
-  function waitStart(id) {
-    if (typeof id !== 'string' || id.length === 0) return;
+  function waitStart(id, kind) {
+    if (!cleanId(id)) return;
     const s = slot(id);
-    s.waiting += 1;
+    const normalized = WAIT_KINDS.has(kind) ? kind : 'general';
+    s.waitKinds.push(normalized);
+    s.waiting = s.waitKinds.length;
+    s.updatedAt = now();
     touch('wait', LABELS.waiting);
   }
 
-  function waitEnd(id) {
-    if (typeof id !== 'string' || id.length === 0) return;
+  function waitEnd(id, kind) {
+    if (!cleanId(id)) return;
     const s = sessions.get(id);
     if (s === undefined) return;
-    s.waiting = Math.max(0, s.waiting - 1);
+    if (s.waitKinds.length > 0) {
+      if (kind === undefined) {
+        s.waitKinds.pop();
+      } else {
+        const wanted = WAIT_KINDS.has(kind) ? kind : 'general';
+        const index = s.waitKinds.lastIndexOf(wanted);
+        if (index >= 0) s.waitKinds.splice(index, 1);
+        else s.waitKinds.pop();
+      }
+    }
+    s.waiting = s.waitKinds.length;
+    s.updatedAt = now();
   }
 
   function setError(id) {
-    if (typeof id !== 'string' || id.length === 0) return;
+    if (!cleanId(id)) return;
     const s = slot(id);
+    const t = now();
     s.error = true;
+    if (!s.errorAt) s.errorAt = t;
+    s.updatedAt = t;
     touch('error', LABELS.error);
   }
 
-  /** A durable turn boundary: in-flight markers cannot survive it. Error stays until the next run. */
-  function endTurn(id) {
-    if (typeof id !== 'string' || id.length === 0) return;
+  /**
+   * A durable turn boundary: in-flight markers cannot survive it.
+   * Only an explicit `{ kind: 'completed' }` reason creates a completion
+   * reminder; aborted/interrupted/forked/max-tokens/blocked never do.
+   * Error stays sticky until the next run clears it.
+   */
+  function endTurn(id, reason) {
+    if (!cleanId(id)) return;
     const s = sessions.get(id);
     if (s === undefined) return;
+    const kind = reason !== null && typeof reason === 'object' ? reason.kind : undefined;
     s.tools = 0;
     s.waiting = 0;
+    s.waitKinds = [];
     s.subagents.clear();
     s.lastTool = null;
+    const t = now();
+    if (kind === 'error') {
+      if (!s.error) {
+        s.error = true;
+        if (!s.errorAt) s.errorAt = t;
+        touch('error', LABELS.error);
+      }
+      s.updatedAt = t;
+    } else if (kind === 'completed') {
+      s.error = false;
+      s.errorAt = 0;
+      s.completedAt = t;
+      s.completedUnread = true;
+      s.updatedAt = t;
+      touch('completed', LABELS.completed);
+    } else if (kind !== undefined) {
+      // A non-completed turn end clears completion state of any previous turn.
+      s.completedUnread = false;
+      s.completedAt = 0;
+      s.updatedAt = t;
+    }
+  }
+
+  /** User opened this session from the overlay: acknowledge completion only. */
+  function acknowledge(id) {
+    if (!cleanId(id)) return false;
+    const s = sessions.get(id);
+    if (s === undefined || !s.completedUnread) return false;
+    s.completedUnread = false;
+    s.updatedAt = now();
+    return true;
   }
 
   /** A subagent run is attributed to its parent session; it never counts as its own session. */
   function subagentStart(parentSessionId, runId) {
-    if (typeof parentSessionId !== 'string' || parentSessionId.length === 0) return;
+    if (!cleanId(parentSessionId)) return;
     const s = slot(parentSessionId);
     const key = typeof runId === 'string' && runId.length > 0 ? runId : `anon-${s.subagents.size}`;
     if (s.subagents.has(key)) return;
     s.subagents.add(key);
+    s.updatedAt = now();
     seenSubagentRuns.add(key);
     touch('subagent', LABELS.subagent);
   }
 
   function subagentEnd(parentSessionId, runId) {
-    if (typeof parentSessionId !== 'string' || parentSessionId.length === 0) return;
+    if (!cleanId(parentSessionId)) return;
     const s = sessions.get(parentSessionId);
     if (s === undefined) return;
     if (typeof runId === 'string' && runId.length > 0) s.subagents.delete(runId);
     else s.subagents.clear();
+    s.updatedAt = now();
   }
 
   function derive(s) {
     if (s.waiting > 0) return 'waiting';
     if (s.error) return 'error';
+    if (s.completedUnread) return 'idle';
     if (s.status === 'running') return 'running';
     // A tool already in flight before the status transition still means busy.
     if (s.tools > 0) return 'running';
     return 'idle';
   }
 
+  function runningTone(s) {
+    if (s.subagents.size > 0) return 'subagent';
+    if (s.tools > 0) return 'tool';
+    return 'thinking';
+  }
+
   /**
-   * Build the snapshot sent to the overlay. Contains counts and generic labels
-   * only — never session titles, prompts, commands or error messages.
+   * Build the legacy counts-only snapshot sent to the overlay bubble.
+   * Contains counts and generic labels only — never session titles, ids,
+   * prompts, commands or error messages.
    */
   function snapshot() {
     const counts = { idle: 0, running: 0, waiting: 0, error: 0 };
@@ -202,6 +318,56 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     };
   }
 
+  /** Rich local-only rows. Never log or persist the returned structure. */
+  function view() {
+    const rows = [];
+    for (const [id, s] of sessions.entries()) {
+      const st = derive(s);
+      let tone;
+      let label;
+      let reminder = null;
+      let waitKind = null;
+      let at = s.updatedAt;
+      if (st === 'waiting') {
+        tone = 'waiting';
+        reminder = 'waiting';
+        waitKind = s.waitKinds.includes('approval') ? 'approval' : s.waitKinds.includes('question') ? 'question' : 'general';
+        label = waitKind === 'approval' ? LABELS.waitApproval : waitKind === 'question' ? LABELS.waitQuestion : LABELS.waitGeneral;
+        at = s.updatedAt;
+      } else if (st === 'error') {
+        tone = 'error';
+        reminder = 'error';
+        label = LABELS.error;
+        at = s.errorAt || s.updatedAt;
+      } else if (s.completedUnread) {
+        tone = 'completed';
+        reminder = 'completed';
+        label = LABELS.completed;
+        at = s.completedAt || s.updatedAt;
+      } else if (st === 'running') {
+        tone = runningTone(s);
+        label = LABELS[tone];
+        at = s.runningAt ? Math.max(s.runningAt, s.updatedAt) : s.updatedAt;
+      } else {
+        tone = 'idle';
+        label = LABELS.idle;
+      }
+      rows.push({
+        id,
+        title: s.title,
+        createdAt: s.createdAt,
+        state: st,
+        tone,
+        label,
+        reminder,
+        waitKind,
+        at,
+        isRunning: reminder === null && st === 'running',
+      });
+    }
+    return { sessions: rows, at: now() };
+  }
+
   function reset() {
     sessions.clear();
     seenSubagentRuns.clear();
@@ -212,12 +378,13 @@ export function createAggregator({ now = () => Date.now() } = {}) {
   function inspect(id) {
     const s = sessions.get(id);
     if (s === undefined) return undefined;
-    return { ...s, subagents: new Set(s.subagents) };
+    return { ...s, waitKinds: [...s.waitKinds], subagents: new Set(s.subagents) };
   }
 
   return {
     ensure,
     remove,
+    setMeta,
     setStatus,
     toolStart,
     toolEnd,
@@ -225,10 +392,40 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     waitEnd,
     setError,
     endTurn,
+    acknowledge,
     subagentStart,
     subagentEnd,
     snapshot,
+    view,
     reset,
     inspect,
   };
+}
+
+/**
+ * Apply the user's fixed reminder-type filters and build the overlay's
+ * disjoint reminder list (first) and running-task list (second).
+ */
+export function buildPanel(sessions, options = {}) {
+  const allow = {
+    waiting: options.notifyWaiting !== false,
+    error: options.notifyError !== false,
+    completed: options.notifyCompleted !== false,
+  };
+  const items = [];
+  let reminderCount = 0;
+  let runningCount = 0;
+  for (const row of Array.isArray(sessions) ? sessions : []) {
+    if (!row || typeof row.id !== 'string' || row.id.length === 0) continue;
+    if (row.reminder !== null && row.reminder !== undefined) {
+      if (!allow[row.reminder]) continue;
+      reminderCount += 1;
+      items.push({ ...row, group: 'reminder', rank: REMINDER_RANK[row.reminder] ?? 9 });
+    } else if (row.isRunning) {
+      runningCount += 1;
+      items.push({ ...row, group: 'running', rank: REMINDER_RANK.running });
+    }
+  }
+  items.sort((a, b) => (a.rank - b.rank) || ((Number(b.at) || 0) - (Number(a.at) || 0)));
+  return { rows: items, reminderCount, runningCount };
 }

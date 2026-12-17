@@ -9,10 +9,11 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAggregator } from './status.js';
+import { createAggregator, buildPanel } from './status.js';
+import { installBridge } from './bridge.js';
 
 export const name = 'dsh-desktop-ball';
-export const inject = ['agents'];
+export const inject = ['agents', 'webServer'];
 
 const PKG_DIR = dirname(fileURLToPath(import.meta.url));
 const OVERLAY = join(PKG_DIR, 'overlay.ps1');
@@ -51,10 +52,21 @@ function readConfigValue(value) {
 function normalizeConfig(raw) {
   const cfg = raw !== null && typeof raw === 'object' ? raw : {};
   const showBubble = readConfigValue(cfg.showBubble);
+  const bool = (value, fallback) => {
+    const v = readConfigValue(value);
+    return v === undefined || v === null ? fallback : Boolean(v);
+  };
+  const rawDuration = Number(readConfigValue(cfg.reminderDuration));
+  const reminderDuration = [0, 5, 10, 20, 30].includes(rawDuration) ? rawDuration : 10;
   return {
     size: clamp(readConfigValue(cfg.size), 48, 96, 50),
     opacity: clamp(readConfigValue(cfg.opacity), 0.3, 1, 0.6),
     showBubble: showBubble === undefined ? true : Boolean(showBubble),
+    reminderEnabled: bool(cfg.reminderEnabled, true),
+    notifyWaiting: bool(cfg.notifyWaiting, true),
+    notifyError: bool(cfg.notifyError, true),
+    notifyCompleted: bool(cfg.notifyCompleted, true),
+    reminderDuration,
   };
 }
 
@@ -72,7 +84,7 @@ function makeVolatile(value) {
 }
 
 const CONFIG_META = Object.freeze({
-  description: 'DSH 桌面悬浮球：调整悬浮球直径、不透明度与悬停气泡。',
+  description: 'DSH 桌面悬浮球：外观、提醒浮窗、提醒类型与自动收起时长。',
 });
 
 // Schemastery JSON descriptor. Every node (root and children) carries toJSON():
@@ -117,6 +129,41 @@ const CONFIG_DICT = {
       description: '鼠标悬停在球上时是否显示状态气泡，默认开启。',
     },
   }),
+  reminderEnabled: descriptor({
+    type: 'boolean',
+    meta: {
+      volatile: true, default: true,
+      description: '是否在 DSH 不在前台时自动弹出提醒浮窗，默认开启。关闭后仍可悬停预览、单击固定列表和双击唤回 DSH。',
+    },
+  }),
+  notifyWaiting: descriptor({
+    type: 'boolean',
+    meta: {
+      volatile: true, default: true,
+      description: '等待确认或回答时计入提醒并自动浮出，默认开启。',
+    },
+  }),
+  notifyError: descriptor({
+    type: 'boolean',
+    meta: {
+      volatile: true, default: true,
+      description: '会话出错时计入提醒并自动浮出，默认开启。',
+    },
+  }),
+  notifyCompleted: descriptor({
+    type: 'boolean',
+    meta: {
+      volatile: true, default: true,
+      description: '会话成功完成一轮任务时计入提醒并自动浮出，默认开启。',
+    },
+  }),
+  reminderDuration: descriptor({
+    type: 'number',
+    meta: {
+      volatile: true, default: 10, min: 0, max: 30, step: 5,
+      description: '自动弹出后多久收起（秒）：5 / 10 / 20 / 30，0 表示不自动收起。默认 10。',
+    },
+  }),
 };
 
 export const Config = descriptor({
@@ -136,6 +183,11 @@ Config['~standard'] = {
           size: makeVolatile(plain.size),
           opacity: makeVolatile(plain.opacity),
           showBubble: makeVolatile(plain.showBubble),
+          reminderEnabled: makeVolatile(plain.reminderEnabled),
+          notifyWaiting: makeVolatile(plain.notifyWaiting),
+          notifyError: makeVolatile(plain.notifyError),
+          notifyCompleted: makeVolatile(plain.notifyCompleted),
+          reminderDuration: makeVolatile(plain.reminderDuration),
         },
       };
     } catch (error) {
@@ -198,7 +250,79 @@ export function apply(ctx, rawConfig) {
   }
 
   function configLine() {
-    return JSON.stringify({ type: 'config', ...live }) + '\n';
+    const dshPid = typeof process.ppid === 'number' && process.ppid > 0 ? process.ppid : 0;
+    return JSON.stringify({ type: 'config', ...live, dshPid }) + '\n';
+  }
+
+  // ------------------------------------------------------------ session activation bridge
+  // The overlay only ever sees live top-level rows. A row click sends one
+  // validated activation request through the existing authenticated DSH web
+  // server to our Client half, which calls uiWorkspace.openSession(id).
+  // Request ids and session ids are never written to logs.
+  const pendingActivations = new Map();
+  let activationCounter = 0;
+  let bridge = null;
+
+  function writeOverlay(value) {
+    sendLine(child, JSON.stringify(value) + '\n');
+  }
+
+  function failOverlayActivation(requestId) {
+    writeOverlay({ type: 'activation-result', requestId, ok: false, reason: 'open-failed' });
+  }
+
+  function handleOverlayActivation(msg) {
+    const requestId = typeof msg.requestId === 'string' && msg.requestId.length > 0 && msg.requestId.length <= 80
+      ? msg.requestId : `a${++activationCounter}`;
+    const id = typeof msg.id === 'string' ? msg.id : '';
+    let known = false;
+    try { known = agg.view().sessions.some(row => row.id === id); } catch { known = false; }
+    if (!known || !bridge) {
+      hostLog(`activation rejected known=${known} bridge=${Boolean(bridge)}`);
+      failOverlayActivation(requestId);
+      return;
+    }
+    for (const [, pending] of pendingActivations) {
+      if (pending.id === id) {
+        // One in-flight request per session prevents double-open races.
+        writeOverlay({ type: 'activating', requestId, busy: true });
+        return;
+      }
+    }
+    const timer = setTimeout(() => {
+      const pending = pendingActivations.get(requestId);
+      if (!pending) return;
+      pendingActivations.delete(requestId);
+      hostLog('activation timed out waiting for client');
+      failOverlayActivation(requestId);
+    }, 3500);
+    if (typeof timer.unref === 'function') timer.unref();
+    pendingActivations.set(requestId, { id, timer });
+    const queued = bridge.enqueueCommand({ type: 'activate', requestId, sessionId: id });
+    if (!queued) {
+      clearTimeout(timer);
+      pendingActivations.delete(requestId);
+      failOverlayActivation(requestId);
+    }
+  }
+
+  function handleActivationAck(value) {
+    if (!value || typeof value.requestId !== 'string') return;
+    const pending = pendingActivations.get(value.requestId);
+    if (!pending) return;
+    pendingActivations.delete(value.requestId);
+    clearTimeout(pending.timer);
+    if (value.ok) {
+      // Opening the conversation acknowledges a completion reminder only;
+      // waiting prompts and errors stay until their underlying cause clears.
+      try { agg.acknowledge(pending.id); } catch { /* ignore */ }
+      publish();
+      hostLog('activation acknowledged by client');
+      writeOverlay({ type: 'activation-result', requestId: value.requestId, ok: true });
+    } else {
+      hostLog('client reported activation failure');
+      writeOverlay({ type: 'activation-result', requestId: value.requestId, ok: false, reason: 'open-failed' });
+    }
   }
 
   function startOverlay() {
@@ -239,7 +363,7 @@ export function apply(ctx, rawConfig) {
         outBuf = outBuf.slice(index + 1);
         if (!line) continue;
         let msg;
-        try { msg = JSON.parse(line); } catch { hostLog('overlay stdout (non-json): ' + line.slice(0, 200)); continue; }
+        try { msg = JSON.parse(line); } catch { hostLog('overlay stdout: non-json line ignored'); continue; }
         if (msg?.type === 'ready') {
           hostLog('overlay ready');
           sendLine(proc, configLine());
@@ -249,8 +373,10 @@ export function apply(ctx, rawConfig) {
           hostLog('overlay hidden for this run');
         } else if (msg?.type === 'duplicate') {
           hostLog('overlay reported duplicate instance');
+        } else if (msg?.type === 'activate-session') {
+          handleOverlayActivation(msg);
         } else {
-          hostLog('overlay stdout: ' + line.slice(0, 200));
+          hostLog(`overlay stdout: unexpected type ${String(msg?.type ?? 'unknown').slice(0, 40)}`);
         }
       }
     });
@@ -295,14 +421,23 @@ export function apply(ctx, rawConfig) {
   function publish() {
     try {
       const snap = agg.snapshot();
+      const panel = buildPanel(agg.view().sessions, live);
       const key = JSON.stringify({
         state: snap.state, tone: snap.tone, detail: snap.detail,
         running: snap.running, waiting: snap.waiting, error: snap.error, idle: snap.idle, total: snap.total,
         activity: snap.activity ? [snap.activity.kind, snap.activity.at] : null,
+        rows: panel.rows, reminderCount: panel.reminderCount, runningCount: panel.runningCount,
       });
       if (key === lastKey) return;
       lastKey = key;
-      latestLine = JSON.stringify(snap) + '\n';
+      // Rich rows (ids + display titles) travel only over the private local
+      // stdin pipe to our overlay process; they never enter logs or disk.
+      latestLine = JSON.stringify({
+        ...snap,
+        runningCount: panel.runningCount,
+        reminderCount: panel.reminderCount,
+        rows: panel.rows,
+      }) + '\n';
       sendLine(child, latestLine);
     } catch (error) {
       hostLog(`publish failed: ${error?.message ?? error}`);
@@ -310,10 +445,36 @@ export function apply(ctx, rawConfig) {
   }
 
   // ------------------------------------------------------------ initial state
+  function refreshMeta(agent, explicitSession) {
+    try {
+      if (!agent || typeof agent.id !== 'string') return false;
+      const session = explicitSession || agent.session;
+      let title = '';
+      try {
+        const titleService = typeof ctx.get === 'function' ? ctx.get('sessionTitle') : undefined;
+        title = titleService?.get?.(session)?.title ?? '';
+      } catch { title = ''; }
+      const createdAt = Number(session?.header?.createdAt);
+      return agg.setMeta(agent.id, { title, createdAt: Number.isFinite(createdAt) ? createdAt : undefined });
+    } catch {
+      return false;
+    }
+  }
+
+  function refreshSessionMeta(session) {
+    try {
+      if (!session || typeof session.id !== 'string') return false;
+      if (session.header?.origin === 'subagent') return false;
+      const agent = typeof ctx.agents.get === 'function' ? ctx.agents.get(session.id) : undefined;
+      return refreshMeta(agent || { id: session.id }, session);
+    } catch { return false; }
+  }
+
   try {
     for (const agent of ctx.agents.list()) {
       if (!isTopAgent(agent)) continue;
       agg.ensure(agent.id);
+      refreshMeta(agent);
       if (agent.status === 'running') agg.setStatus(agent.id, 'running');
     }
   } catch (error) {
@@ -327,6 +488,7 @@ export function apply(ctx, rawConfig) {
   ctx.on('agent/created', safe(({ agent }) => {
     if (!isTopAgent(agent)) return;
     agg.ensure(agent.id);
+    refreshMeta(agent);
     if (agent.status === 'running') agg.setStatus(agent.id, 'running');
     publish();
   }), { global: true });
@@ -373,13 +535,13 @@ export function apply(ctx, rawConfig) {
   ctx.on('approval/request', async (req, next) => {
     const id = waitingSessionId(req?.agent);
     if (id !== undefined) {
-      try { agg.waitStart(id); publish(); } catch (error) { hostLog(`approval enter failed: ${error?.message ?? error}`); }
+      try { agg.waitStart(id, 'approval'); publish(); } catch (error) { hostLog(`approval enter failed: ${error?.message ?? error}`); }
     }
     try {
       return await next();
     } finally {
       if (id !== undefined) {
-        try { agg.waitEnd(id); publish(); } catch (error) { hostLog(`approval leave failed: ${error?.message ?? error}`); }
+        try { agg.waitEnd(id, 'approval'); publish(); } catch (error) { hostLog(`approval leave failed: ${error?.message ?? error}`); }
       }
     }
   }, { global: true });
@@ -387,13 +549,13 @@ export function apply(ctx, rawConfig) {
   ctx.on('user-questions/request', async (request, next) => {
     const id = waitingSessionId(request?.agent);
     if (id !== undefined) {
-      try { agg.waitStart(id); publish(); } catch (error) { hostLog(`question enter failed: ${error?.message ?? error}`); }
+      try { agg.waitStart(id, 'question'); publish(); } catch (error) { hostLog(`question enter failed: ${error?.message ?? error}`); }
     }
     try {
       return await next();
     } finally {
       if (id !== undefined) {
-        try { agg.waitEnd(id); publish(); } catch (error) { hostLog(`question leave failed: ${error?.message ?? error}`); }
+        try { agg.waitEnd(id, 'question'); publish(); } catch (error) { hostLog(`question leave failed: ${error?.message ?? error}`); }
       }
     }
   }, { global: true });
@@ -411,11 +573,19 @@ export function apply(ctx, rawConfig) {
   }), { global: true });
 
   ctx.on('session/event', safe((session, event) => {
-    if (!event || event.type !== 'turn/end') return;
+    if (!event) return;
     const id = session?.id ?? session?.header?.id;
     if (typeof id !== 'string' || id.length === 0) return;
-    agg.endTurn(id);
-    publish();
+    if (event.type === 'turn/end') {
+      agg.endTurn(id, event.data?.reason);
+      refreshSessionMeta(session);
+      publish();
+    } else if (event.type === 'session/title') {
+      refreshSessionMeta(session);
+      publish();
+    } else if (event.type === 'user/message' || event.type === 'assistant/message' || event.type === 'turn/start') {
+      if (refreshSessionMeta(session)) publish();
+    }
   }), { global: true });
 
   // Volatile config edits from the Plugins-page form update the running overlay
@@ -423,10 +593,11 @@ export function apply(ctx, rawConfig) {
   ctx.on('loader/volatile-update', () => {
     try {
       const next = normalizeConfig(rawLive);
-      if (next.size === live.size && next.opacity === live.opacity && next.showBubble === live.showBubble) return;
+      if (JSON.stringify(next) === JSON.stringify(live)) return;
       live = next;
-      hostLog(`config live update size=${live.size} opacity=${live.opacity} showBubble=${live.showBubble}`);
+      hostLog(`config live update size=${live.size} opacity=${live.opacity} showBubble=${live.showBubble} reminderEnabled=${live.reminderEnabled} notifyWaiting=${live.notifyWaiting} notifyError=${live.notifyError} notifyCompleted=${live.notifyCompleted} reminderDuration=${live.reminderDuration}`);
       sendLine(child, configLine());
+      publish();
     } catch (error) {
       hostLog(`config live update failed: ${error?.message ?? error}`);
     }
@@ -435,11 +606,26 @@ export function apply(ctx, rawConfig) {
   // ------------------------------------------------------------ lifecycle
   ctx.effect(() => {
     hostLog('plugin mounted');
+    try {
+      bridge = installBridge({
+        webServer: ctx.webServer,
+        onAck: handleActivationAck,
+        onError: () => { hostLog('bridge request error'); },
+      });
+      hostLog('session bridge registered');
+    } catch (error) {
+      bridge = null;
+      hostLog(`session bridge unavailable: ${error?.message ?? error}`);
+    }
     publish();
     startOverlay();
     return () => new Promise((resolve) => {
       hostLog('plugin disposing');
       stopping = true;
+      for (const [, pending] of pendingActivations) clearTimeout(pending.timer);
+      pendingActivations.clear();
+      try { bridge?.dispose(); } catch { /* ignore */ }
+      bridge = null;
       if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
       const proc = child;
       if (!proc || proc.exitCode !== null) {

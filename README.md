@@ -1,127 +1,172 @@
 # DSH 桌面悬浮球（@dingniuniu/dsh-desktop-ball）
 
-在 Windows 桌面上显示一个始终置顶的悬浮状态球，实时聚合展示 DSH 顶层会话的运行状态。
+[![NPM](https://img.shields.io/npm/v/@dingniuniu/dsh-desktop-ball)](https://www.npmjs.com/package/@dingniuniu/dsh-desktop-ball)
+[![Downloads](https://img.shields.io/npm/dm/@dingniuniu/dsh-desktop-ball)](https://www.npmjs.com/package/@dingniuniu/dsh-desktop-ball)
+[![Github](https://img.shields.io/github/stars/DingLiPlus/dsh-desktop-ball?style=flat)](https://github.com/DingLiPlus/dsh-desktop-ball)
+[![License](https://img.shields.io/github/license/DingLiPlus/dsh-desktop-ball)](LICENSE)
 
-![DSH 桌面悬浮球：插件说明页效果图（悬浮玻璃球展示会话状态与悬停气泡）](https://raw.githubusercontent.com/DingLiPlus/dsh-desktop-ball/main/docs/preview.png)
+在 Windows 桌面上显示一枚始终置顶的 iOS 液态玻璃悬浮球，实时聚合 DSH 顶层会话的运行状态；从 **0.2.0** 起，它还是可操作的提醒浮窗：悬停先看，单击固定，点一条会话就切回 DSH 对应对话。
 
-## 显示什么
+![深色主题提醒浮窗：等待回答、已完成与运行中会话](docs/images/reminder-dark.png)
+
+浅色桌面上的冰瓷玻璃主题：
+
+![浅色主题提醒浮窗：等待、已完成、执行工具与思考中](docs/images/reminder-light.png)
+
+> 截图为独立驱动浮窗时采集的界面示意，会话标题为测试数据。
+
+## 悬浮球状态
 
 | 球体状态 | 含义 |
 | --- | --- |
-| 空闲（低饱和蓝灰） | 没有会话在运行 |
-| 思考中（蓝色 + 慢转虚线环） | 有会话在等模型输出 |
-| 执行工具（青色 + 快转虚线环） | 有会话正在执行工具调用 |
-| 子代理工作中（靛蓝虚线环） | 有子代理/workflow 子代理在跑（计入父会话） |
-| 等待你处理（琥珀色脉冲环） | 有会话正在等权限确认或提问回答 |
-| 出错（红色球体 + 红色虚线环 + 轻抖一次） | 会话报错，保持到该会话下一次运行开始 |
+| 空闲（烟蓝灰） | 没有顶层会话在运行 |
+| 思考中（钴蓝 + 慢转虚线环） | 有会话在等模型输出 |
+| 执行工具（钴蓝 + 青绿快转环） | 有会话正在执行工具调用 |
+| 子代理工作中（靛蓝环） | 有子代理/workflow 在跑，归入父会话 |
+| 等待你处理（琥珀脉冲环） | 有会话在等权限确认、提问回答或其他挂起 |
+| 出错（酒红玻璃 + 红环 + 轻抖） | 会话报错，保持到该会话下一次运行开始 |
 
-全局优先级：**等待你处理 > 出错 > 运行中 > 空闲**。气泡只显示状态、各状态计数与通用活动描述；**不显示会话标题、提示词、命令参数或错误原文**。
+全局球体优先级：**等待你处理 > 出错 > 运行中 > 空闲**。子代理不单独增加会话数。
 
 ## 交互
 
-- 鼠标悬停在球上：球体从柔和的半透明玻璃切换为**实心不透明玻璃**（球心高光、弧光与鲸鱼保留；指针滑到气泡上时仍保持实心，离开球与气泡后恢复配置的不透明度），同时在球旁弹出**纯白不透明气泡**（状态、计数明细、最近活动时间）。气泡按固定尺寸显示并垂直居中内容，四类计数换行时卡片位置也不会移动。
-- 球心标志：**透明背景的蓝色 DeepSeek 鲸鱼 logo 直接绘在球面上**（无白色底板或徽章）。标志填充冰蓝→天蓝渐变（`#F2FAFF → #C6E2FF → #9CCBFF`），下方带一层深色投影提升可读性；图形取自 DSH 自带的 DeepSeek 鲸鱼矢量路径（`logo.svg`），由 WPF 矢量 `Path` 绘制并随球径等比缩放（直径的 56%）。
-- 球体质感（iOS 液态玻璃风，2026-12-16 升级）：半透明液态玻璃球——球体用带 alpha 的径向渐变（中心深、边缘约 60% 透明）呈现通透玻璃感；叠加左上宽幅柔光、锐利高光点、左上与右下的玻璃弧光、内缘微光、底部焦散光、渐变高光描边 Rim 与柔和外发光。空闲为烟蓝灰玻璃；思考/执行工具为钴蓝玻璃（执行工具外环与光晕转青绿）；等待为钴蓝玻璃 + 琥珀光环；出错为酒红宝石玻璃 + 红环。球心保持深色收拢，使透明浅蓝鲸鱼在浅色/深色桌面背景和 60% 不透明度下都清晰可见；五种状态共用同一枚透明鲸鱼。
-- 左键按住球拖动：松手即保存位置；下次启动或插件重载后回到原位。若保存位置超出当前虚拟屏，会夹回（主屏右下角兜底）。
-- 右键菜单：
-  - **重置位置**：回到主屏右下角并保存。
-  - **本次运行中隐藏**：只隐藏本次 DSH 运行；重启 DSH 或重新启用本插件后恢复显示。
+### 球与提醒浮窗
+
+- **悬停预览**：指针停在球上约 250 ms 后，球面从半透明切换为不透明的精致玻璃，旁边展开只读预览；离开球和浮窗约 200 ms 后收起。预览窗口鼠标穿透，不会拦截底层应用的点击。
+- **单击固定**：避开系统双击判定时间后固定列表，变为可交互窗口并获得键盘焦点；移开指针后外壳回到配置的不透明度，文字保持清晰。再次单击悬浮球或按 `Esc` 收起。
+- **双击唤回**：不展开列表，直接恢复并置前 DSH 窗口（包括被隐藏到托盘/桌面的主窗口），保持当前会话不变。
+- **拖动**：按住球拖动超过阈值才移动，松手保存位置；重启或重新加载后恢复，越界会夹回可见屏幕。
+- **右键菜单**：`暂停提醒 / 恢复提醒`（仅本次运行，暂停期间新提醒不补弹）、`重置位置`、`本次运行中隐藏`。
+- **自动提醒**：新提醒出现时，若提醒浮窗已开启、未暂停、桌面未锁定且 DSH 不在前台，会自动展开。默认 **10 秒**后收起；可在 5 / 10 / 20 / 30 秒或“不自动收起”之间选择。指针停在球或浮窗上、键盘焦点在列表内、菜单展开、正在打开会话、滚动列表时暂停计时；超时收起不等于已处理，提醒仍在列表中。
+- **锁屏保护**：检测到工作站锁定时收起并隐藏浮窗，也不会自动弹出；解锁后重建首次快照基线，不补弹锁屏期间的提醒。
+
+### 浮窗里显示什么
+
+浮窗宽约 352 DIP、圆角 28 DIP，按浮窗所在区域的明暗自动选择**夜蓝深色**或**冰瓷浅色**主题。结构从上到下：
+
+1. 状态点和实时标题（等待你处理 / 有任务出错 / 正在运行 / 任务完成 / 空闲），下面一行通用活动描述和相对时间。
+2. 两个大数字：**运行中**的会话数、**提醒**数（提醒行数，不把四类状态简单相加）。
+3. 细分隔线。
+4. 会话行：提醒行在前（等待、出错、已完成），运行中行在后；每组内较新的活动优先。每行显示状态胶囊、单行省略标题、状态标签、相对时间和打开箭头。最多显示 6 行，超出可滚动或用键盘聚焦；只读预览最多 4 行。错误原文、提示词、工具参数和模型回答从不进入面板。
+5. 指纹式提示：点击打开、滚轮查看其余 N 项，或正在打开/打开失败的兜底说明。
+
+计数与提醒规则：
+
+- **运行中**：状态为运行且当前没有提醒的顶层会话。
+- **等待**：`approval/request`（等待确认）、`user-questions/request`（等待回答）或通用挂起；子代理发起的等待归到父会话。请求结束后解除。
+- **出错**：观察到 `agent/error` 或失败原因的 `turn/end`；保持到该会话下一次运行开始。
+- **已完成**：只有显式成功原因的 `turn/end` 才生成“已完成”提醒；取消、中断、达到 token 上限等不算完成。下一次运行开始会清掉旧完成状态，打开该会话并收到成功回执只清除“已完成”未读，不清等待或出错。
+- 仅跟踪插件运行期间观察到的活跃顶层会话；不会把 DSH 的全部历史会话读成待办。
+
+### 点击一条会话
+
+单击固定后的某一行（或键盘聚焦后按 `Enter` / `Space`）：
+
+1. 浮窗把 `{requestId, sessionId}` 经自己的 stdin/stdout 私有管道交给 Host；只接受当前仍在列表里的会话，同一会话同时只允许一个在途请求。
+2. Host 通过已有、需要 DSH 鉴权的同源路由把 `activate` 命令交给 Client 半边；Client 调用 DSH 自带的 `uiWorkspace.openSession(sessionId)` 切换并显示那条对话，不写入提示词、不重发消息、不新建会话。
+3. Client 回传回执；成功后浮窗收起并恢复/置前 DSH。Host 等待超过 3.5 秒、Client 报错或目标不可用，浮窗保留并显示打开失败，可重试。
 
 ## 工作原理
 
-```
+```text
 DSH Host 进程
-  └─ @dingniuniu/dsh-desktop-ball (host.js, Host-only)
-       ├─ 订阅 Cordis 事件：agent/created|status|error|disposed、
-       │  tools/execute、approval/request、user-questions/request、
-       │  subagent/start|end、session/event(turn/end)
-       ├─ status.js：纯函数聚合器 → 聚合快照（state/tone/detail/计数/activity）
-       └─ spawn powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File overlay.ps1
-             stdin  ← config / state（JSON 行）
-             stdout → ready / hidden / duplicate
+  └─ @dingniuniu/dsh-desktop-ball / host.js
+       ├─ status.js 纯函数聚合器：状态、标题元数据、完成/错误/等待提醒
+       ├─ 订阅 Cordis 事件 + ctx.agents.list() 初始化
+       ├─ bridge.js：在已有 DSH webServer 上注册需鉴权的内部路由
+       │    GET  /__dsh/desktop-ball/commands   （最长挂起 15 秒）
+       │    POST /__dsh/desktop-ball/ack
+       ├─ 私有 stdin JSON 行（config / state，含本机会话标题与提醒行）
+       │    → PowerShell 5.1 + WPF overlay.ps1
+       └─ 私有 stdout JSON 行（ready / hidden / duplicate / activate-session）
+DSH Web/Desktop Renderer
+  └─ client.js（plugin Client 半边）
+       ├─ 插件详情页配置表单（plugins.row.config）
+       └─ 同源、带凭据的长轮询 → uiWorkspace.openSession(sessionId) → 回执
 ```
 
-- 插件加载即启动悬浮窗；插件禁用/卸载/DSH 退出 → 关闭 stdin → 悬浮窗自行退出。
-- 悬浮窗异常退出时 Host 自动重启（60 秒内最多 3 次），超限停止并写宿主日志。
-- 状态文件：`~/.dsh/desktop-ball/state.json`（位置与尺寸）；诊断日志：`~/.dsh/desktop-ball/overlay.log` 与 `host.log`。
-- 单实例：命名互斥量 `Local\DshDesktopBallOverlay`，插件重载时不会出现两颗球。
-- 不写会话日志、不开 HTTP 端口、不访问网络、不需要任何凭据。
-- 双窗口：悬浮球窗口始终是固定尺寸的小窗，只负责球体；气泡是独立的置顶、不激活、鼠标穿透窗口。悬停只显示/隐藏气泡窗口，不移动、不缩放球窗口；气泡在首次显示前定位完成，显示期间只更新文字，状态快照、计数换行或定时刷新都不会改变它的位置。
+- **只有一个进程内的 WPF 浮窗**：透明无边框置顶层，不抢焦点、不进 Alt-Tab；命名互斥量 `Local\DshDesktopBallOverlay` 保证单实例。浮窗崩溃时 Host 在 60 秒内最多重启 3 次。禁用/卸载插件或退出 DSH 时关闭 stdin，浮窗自行退出。
+- **玻璃视觉**：球体是带 alpha 的径向渐变，叠加左上柔光、高光点、两段弧光、内缘微光、底部焦散和高光描边；球心是透明背景的蓝色鲸鱼渐变矢量标志，无白色底板。提醒浮窗沿用同一套壳层/阅读层、细描边、柔光状态珠和悬停胶囊；可读性优先，文字层保持不透明。
+- **不透明度**：`opacity` 同时控制球体和浮窗外壳；静置时阅读层比外壳更实，保证文字可读；悬停、键盘操作或菜单操作时外壳与阅读层都变为不透明。
+- **隐私边界**：会话 ID、标题和相对时间等面板数据只存在于 Host 内存、私有 JSON 管道和 WPF 进程内存；不写会话日志、状态文件、诊断日志或网络。Host/浮窗日志只有生命周期、通用状态与错误类别。跨进程桥只传 `sessionId`、随机 `requestId` 和结果，不传标题、提示词、命令、回答或错误正文。路由复用 DSH 原有鉴权，不新开端口、不需要新凭据。
+- **本机文件**：`~/.dsh/desktop-ball/state.json` 只保存球的位置与尺寸；`overlay.log`、`host.log` 只含通用诊断信息。渲染进程只轮询本机 DSH 已有地址。
 
 ## 配置
 
-在 **插件 → 已安装 → DSH 桌面悬浮球 → 配置**（行详情页）里可视化调整，保存后立即应用到桌面悬浮球，无需重载插件：
+在 **插件 → 已安装 → DSH 桌面悬浮球 → 配置**（详情页）里修改，点保存后立即生效，无需重载插件，也不丢当前状态。
 
 | 字段 | 控件 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | 悬浮球直径 `size` | 滑杆 48–96（步进 1） | 50 DIP | 球体大小 |
-| 不透明度 `opacity` | 滑杆 30%–100%（步进 5%） | 60% | 球体不透明度 |
-| 悬停气泡 `showBubble` | 开关 | 开 | 关闭后仍可拖动和右键菜单 |
+| 不透明度 `opacity` | 滑杆 30%–100%（步进 5%） | 60% | 同步控制球体与提醒浮窗外壳；文字层始终不透明 |
+| 悬停气泡 `showBubble` | 开关 | 开 | 是否在悬停约 250 ms 后显示预览；关闭后仍可单击固定、双击唤回与右键 |
+| 提醒浮窗 `reminderEnabled` | 开关 | 开 | DSH 不在前台时是否自动展开新提醒；关闭后仍可手动预览、固定与打开会话 |
+| 等待确认 / 回答 `notifyWaiting` | 开关 | 开 | 是否把等待类状态计入提醒并自动浮出 |
+| 任务出错 `notifyError` | 开关 | 开 | 是否把出错计入提醒并自动浮出 |
+| 任务完成 `notifyCompleted` | 开关 | 开 | 是否在成功完成一轮时提醒并自动浮出 |
+| 自动收起 `reminderDuration` | 下拉 | 10 秒 | 可选 5 / 10 / 20 / 30 秒；`0` 表示永不自动收起 |
 
-这些字段是 volatile 配置：Host 导出 schemastery 兼容的 `Config`，三个字段均带 `volatile: true`；在详情页保存时，Host 收到 `loader/volatile-update` 后把新的 `{size, opacity, showBubble}` 推给正在运行的悬浮窗，不重启插件也不丢状态。同一组字段也可通过 YAML 写法配置：
+这些字段全部是 volatile 配置：Host 导出 schemastery 兼容的 `Config`（每个描述符节点都带 `toJSON()`）；保存时 Host 收到 `loader/volatile-update` 后把新配置与当前快照推给正在运行的浮窗。也可用 YAML 配置：
 
 ```yaml
 - id: dsh-desktop-ball
   config:
-    size: 50          # 球径 48–96 DIP，默认 50
-    opacity: 0.6      # 球体不透明度 0.3–1，默认 0.6（60%）
-    showBubble: true  # 是否启用悬停气泡
+    size: 50
+    opacity: 0.6
+    showBubble: true
+    reminderEnabled: true
+    notifyWaiting: true
+    notifyError: true
+    notifyCompleted: true
+    reminderDuration: 10   # 5 / 10 / 20 / 30 秒；0 = 不自动收起
 ```
 
-> 注意：profile patch 对同一行会整体替换 `config`；覆盖时请写全想保留的键（缺省会回落默认值）。
+> profile patch 对同一行整体替换 `config`；覆盖时请写全想保留的键（缺省会回落默认值）。
 
 ## 安装 / 卸载
 
-- npm 安装（推荐）：在 DSH 桌面版自带的命令行环境中执行 `dsh plugin --profile desktop add @dingniuniu/dsh-desktop-ball`。DSH Desktop 的 `dsh` 启动器会调用内置包管理器把插件装入 desktop profile；安装后可在 **插件** 页查看并配置（若刚完成安装，按页面提示重启 DSH 或重新打开窗口）。安装前请先退出正在运行的 DSH Desktop，避免包管理器与当前进程同时改写 profile。
-- 本地开发安装：DSH → 插件 → 添加本地插件，选择本目录；或由 `plugin_manager install_bundle` 传入本目录绝对路径。本地目录以链接方式安装，源码修改会直接生效。
-- `engines.dsh`：`^0.3.0-rc.2`（按本机运行时 0.3.0-rc.2 声明；升级 DSH 大版本时需复核事件签名并更新该范围）。
-- 卸载：`dsh plugin --profile desktop remove @dingniuniu/dsh-desktop-ball`，或在插件管理界面移除后，删除 `~/.dsh/desktop-ball` 下的状态与日志（可选）。
+- npm 安装（推荐）：在 DSH 桌面版自带的命令行环境执行 `dsh plugin --profile desktop add @dingniuniu/dsh-desktop-ball`，安装后到 **插件** 页启用并配置。安装前建议退出正在运行的 DSH Desktop，避免包管理器与当前进程同时改写 profile。
+- 本地开发：DSH → 插件 → 添加本地插件选择本目录，或 `plugin_manager install_bundle` 传入本目录绝对路径；本地目录以链接方式安装时源码修改直接生效。
+- `engines.dsh: ^0.3.0-rc.2`，按本机 DSH Desktop 0.3.0-rc.2 的 Cordis 事件、webServer 与 Client 服务实现；升级 DSH 大版本前应复核契约。
+- 卸载：`dsh plugin --profile desktop remove @dingniuniu/dsh-desktop-ball`，或在插件管理界面移除；可选删除 `~/.dsh/desktop-ball` 下的位置与日志。
 
 ## 发布新版本
 
-每次在 GitHub 发布 Release，[Actions 工作流](.github/workflows/release.yml) 会运行测试并把同一版本自动同步到 npm：正式版发布到 `latest`，预发布版发布到 `next`。标签必须与 `package.json` 版本一致（例如 `v0.1.1` 对应 `0.1.1`）；npm 已有同版本时会幂等跳过，也可在 Actions 页面手动补发历史 Release。完整步骤、令牌权限与轮换说明见 [RELEASING.md](RELEASING.md)。
+GitHub Release 是唯一发布入口。创建与 `package.json` 版本一致且带 `v` 前缀的标签后，[Actions 工作流](.github/workflows/release.yml) 自动测试并同步 npm；正式版发到 `latest`，预发布版发到 `next`。完整步骤、令牌权限与轮换见 [RELEASING.md](RELEASING.md)。
 
-## 文件
+## 项目文件
 
-```
-host.js                   Host 插件入口（inject: ['agents']）
-status.js                 纯函数聚合状态机
-overlay.ps1               悬浮窗（ASCII 脚本；UTF-8 中文文案在 ui/zh.json）
-ui/zh.json                悬浮窗本地化文案（不放在 locale/ 下：那里只允许以语言 id 命名的插件元数据文件）
-logo.svg                  球心透明蓝鲸矢量路径（viewBox 50×50，蓝色渐变 `dsWhaleBlue`）
-client.js                 插件详情页的配置表单（注册 plugins.row.config 插槽，纯 JS + React.createElement）
-locale/zh.json, en.json   插件管理展示元数据（meta.title/description/detail）
-icon.svg                  插件图标
-docs/DETAIL.md, DETAIL.zh.md, preview.svg  插件详情图（无文字矢量插图）
-docs/preview.png          README 展示用高清效果图（由 preview.svg 渲染，1280×600）
-docs/plans/2026-12-16-dsh-desktop-ball-design.md  经确认的设计文档
-test/status.test.mjs      聚合状态机单测（node --test）
-tools/drive.mjs, shot.ps1, mouse.ps1  手动驱动/截图/输入辅助脚本（仅测试用）
-LICENSE                   MIT 开源许可证
-.github/workflows/release.yml  发布 Release 时自动同步 npm 的工作流
-RELEASING.md              版本发布与 NPM_TOKEN 轮换指南
+```text
+host.js                 Host 插件：事件接入、volatile 配置、激活编排、浮窗生命周期
+status.js               纯函数状态机与面板行/提醒构建（不写盘、不联网）
+bridge.js               同源鉴权长轮询命令队列与回执路由
+client.js               Client 半边：插件详情页配置表单 + 会话打开轮询
+overlay.ps1             PowerShell + WPF 玻璃球与提醒浮窗（保持 ASCII）
+ui/zh.json              浮窗中文文案与状态标签
+logo.svg, icon.svg      透明蓝鲸矢量标志与插件图标
+locale/zh.json, en.json 插件管理元数据
+docs/images/            README 与详情页用真实界面截图
+cordis.patch.yml        默认配置
+test/status.test.mjs    状态机、提醒过滤/排序、隐私边界单测
+test/bridge.test.mjs    路由、长轮询、回执校验、越界载荷、清理单测
+tools/                  手动驱动、截图与指针测试辅助（不进入 npm 包）
 ```
 
 ## 测试与验证
 
-- `node --test test/status.test.mjs`：11 个用例，覆盖全局优先级、多会话计数、工具/等待环绕配对与异常清理、错误滞留与清除、子代理归属、活动时间、隐私（快照不含会话标识/消息/工具名）、非法输入。
-- 手动驱动 `overlay.ps1`（`tools/drive.mjs` + 物理坐标截图）：五态视觉、气泡内容与位置、悬停进出、拖动保存、重置位置、本次运行隐藏、退出清理，均已截图核对。
-- 真实 DSH 0.3.0-rc.2 Desktop：安装后 Host 挂载、悬浮窗 ready；本会话真实“思考中 / 执行工具 / 空闲”状态实时切换；拖动后位置写入并由重载恢复；禁用插件悬浮窗立即退出；右键“本次运行中隐藏”后 Host 不再重启；重新启用恢复显示。
-- 插件页元数据（2026-12-16 修复）：`locale/` 只保留语言文件 `en.json`、`zh.json`，悬浮窗文案迁到 `ui/zh.json`；插件列表与详情页确认标题、描述、图标和预览图正常加载，不再报 locale 文件名错误。
-- 详情页可视化配置（2026-12-16 实测）：行配置页展示直径 / 不透明度 / 悬停气泡三个控件；改为 81 DIP / 80% / 关气泡并保存后，`host.log` 记录 `config live update size=81 opacity=0.8 showBubble=false`，profile patch 写入对应 override，悬浮球即时变为 171×171 物理像素且悬停不再弹气泡；恢复 64 / 100% / 开后保存，悬浮球回到 150×150、气泡恢复、默认值 override 自动移除。全过程中 Host 未重挂载（无 plugin mounted/dispose）。
-- 修复记录：Config 子节点缺少 `toJSON()` 导致设置服务 `schema.toJSON is not a function`，已为每个描述符节点补齐 `toJSON()`；新增 Client 半边 `client.js` 注册 `plugins.row.config` 插槽并在组件内用离线浏览器（Chrome + React 18 UMD）验证了编辑、保存 ops/revision、失败、只读、加载/不可用等状态。
-- 2026-12-16 外观调整：默认直径改为 50 DIP、默认不透明度改为 60%；球心改为透明背景的浅蓝渐变鲸鱼 logo（移除白色圆形底），并按宝石玻璃球重设计球体渐变、高光、内描边与各状态配色。重载插件后实测 50 DIP 球在 60% 不透明度下，空闲 / 等待 / 出错 / 执行工具状态均已截图核对：鲸鱼无白色背景、轮廓清晰、与球面颜色协调；配置页与 `Config` 默认值保持 50 / 0.6。
-- 2026-12-16 液态玻璃升级：球体改为带 alpha 的 iOS 液态玻璃风格（通透镜面、左上柔光与高光点、玻璃弧光、内缘微光、底部焦散光、高光描边）。重载后真实会话放大截图核对了思考 / 执行工具（钴蓝玻璃 + 青色外环）效果；空闲 / 等待 / 出错三态共用同一玻璃叠层与烟蓝 / 琥珀 / 酒红配色，已在前一轮逐一截图核对过底色与鲸鱼对比度。
-- 2026-12-16 悬停修复与不透明反馈：根因是气泡原先嵌在悬浮球同一个 WPF 窗口内，显示时依次改写 `Width / Height / Left / Top` 与 Canvas 子元素坐标，窗口矩形和球体位置出现中间态并参与命中测试；现拆为“固定球窗口 + 独立穿透气泡窗口”。真实桌面实测（2560×1600 / 125%，物理像素）：鼠标进入、在球面持续画圈抖动、滑入气泡停留、离开的全程，球窗口始终 `2398,1388 133×133`，气泡窗口只在显示后保持 `2095,1365 335×178` 且随离开隐藏；`WindowFromPoint` 在气泡中心返回底层 Chrome 窗口，证明气泡不拦截点击。独立驱动核对空闲 / 等待（四类计数换行）/ 出错三态：悬停时球体为不透明纯色变体且文字完整显示；配置 80 DIP / 40% 时气泡跟随到右侧新位置 `572,530` 且球仍不透明，恢复默认后布局复位。拖动到左侧后保存位置并自动把气泡放到球右侧，随后恢复原位置；`npm test` 11 项全部通过。
-- 未在真实会话中制造“等待审批/提问”与“模型报错”来人工确认；这两种状态由驱动脚本截图 + 单测覆盖。
-- 仅在当前 Windows 11（2560×1600，125% 缩放，单显示器）上验证；多显示器混合 DPI 未实测（位置夹取按 WPF 虚拟屏坐标实现）。
+- `npm test`：**25 项全部通过**（19 项状态/面板模型 + 6 项桥接队列/路由/回执）。覆盖显式成功 reason 才完成、失败 reason、等待种类、volatile/旧快照兼容、提醒类型过滤与排序、鉴权路由注册/释放、长轮询唤醒、连接关闭、405/400/413、回执字段归一与载荷上限。
+- **真实 DSH Desktop 0.3.0-rc.2**：Host 启用后日志 `plugin mounted`、`session bridge registered`、`overlay ready`；真实运行中会话的标题与“思考中 / 执行工具”状态实时显示。点击真实浮窗里的运行中会话行，Host 记录 `activation acknowledged by client`，浮窗收起并置前 DSH，前台窗口标题从另一个会话切换为当前「DSH悬浮球插件开发、发布与版本规划」会话；全程没有发送消息或修改会话。
+- **真实唤回**：在 DSH 主窗口被隐藏（`IsWindowVisible=false`）时双击悬浮球，修复后实测恢复到前台，进程标题正确；修复点是主窗口枚举不能只接受可见窗口，须恢复隐藏窗口。
+- **独立驱动浮窗**：核对夜蓝/冰瓷双主题、等待/错误/完成/运行中的颜色与数字、鼠标悬停只读预览与离开收起、单击固定/再点收起、悬停胶囊与键盘焦点样式、打开中/失败兜底、9 行溢出仅显示 6 行与长中英标题省略、深色与浅色背景采样。
+- 已知验证边界：没有在真实会话里制造系统锁屏、权限确认/提问或模型报错来人工点按；这些分支由纯函数单测、驱动界面和代码路径覆盖。鼠标滚轮滚动与右键暂停菜单未做全自动真机断言；仅从此前已运行过的旧版更新了本机 profile 后验证，尚未在所有多显示器/混合 DPI 组合测试。
 
 ## 已知限制
 
-- 仅 Windows（依赖系统自带的 Windows PowerShell 5.1 + WPF）；其他平台插件会记录警告并保持静默。
-- 只统计顶层会话；子代理/workflow 的运行归入父会话，不单独计数。
-- “出错”态保持到该会话下一次运行开始（或 DSH 重启），不会自动定时消失。
-- 悬停气泡与菜单的中文文案当前固定为 `ui/zh.json`；Host 快照里的状态词也是中文（本机自用范围）。
+- 仅支持 Windows（依赖系统自带 Windows PowerShell 5.1 + WPF）；其他平台 Host 记录警告并静默。
+- “出错”保持到该会话下一次运行开始或 DSH 重启；锁屏之外的会议、共享屏幕、全屏演示不会被自动识别，需要时可右键暂停提醒或关闭自动提醒总开关。
+- 只有插件运行时观察到的事件才进入列表和提醒；不会补扫插件启动前的历史完成或错误。
+- 浮窗中文文案与 Host 状态词当前为简体中文（`ui/zh.json` 与 `status.js` 标签）；客户端配置页提供中文/英文。
+- 提醒主题按展开前浮窗背后区域的平均亮度二选一；壁纸或窗口内容在浮窗保持打开时剧烈变化，不会实时重新采样。
 
 ## 开源许可
 
