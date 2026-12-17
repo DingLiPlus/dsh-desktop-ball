@@ -13,10 +13,10 @@ GitHub Release 是发布的唯一入口。发布一个 Release 后，[release.ym
    git push origin main
    ```
 
-2. 创建与 `package.json` 版本一致的 Release。标签必须带 `v` 前缀并指向已推送的提交：
+2. 创建与 `package.json` 版本一致的 Release。标签必须带 `v` 前缀并指向已推送的提交。**每次发版都必须在 Release 正文中写更新日志**（面向用户的新增 / 改进 / 修复，不用 `--generate-notes` 代替），把内容写入临时文件后用 `--notes-file` 提交：
 
    ```sh
-   gh release create v0.1.1 --repo DingLiPlus/dsh-desktop-ball --target main --title "v0.1.1" --generate-notes
+   gh release create v0.1.1 --repo DingLiPlus/dsh-desktop-ball --target main --title "v0.1.1" --notes-file release-notes.md
    ```
 
 3. 等待 **Actions → Publish release to npm** 完成。工作流会：
@@ -44,6 +44,12 @@ GitHub Release 是发布的唯一入口。发布一个 Release 后，[release.ym
   ```
 
 `--provenance` 使用 GitHub Actions 的 OIDC 身份生成来源证明，因此工作流声明了 `id-token: write`。发布前不需要也不应该在仓库里保存 npm Token。
+
+## 更新日志要求
+
+- 每个 Release 的正文就是该版本的更新日志，必须覆盖相对上一版本的**新增、改进、修复**三类变化；没有某类就写“无”。
+- 用用户的语言（本项目为简体中文）描述可感知的变化，不照搬 commit 信息；破坏性变更或设置项迁移要单独加粗说明。
+- `--generate-notes` 只能作为草稿参考，不能作为最终日志；发布前检查 Release 页面的正文已经完整。
 
 ## 版本约束
 
