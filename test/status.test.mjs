@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAggregator, buildPanel, STATE_RANK, LABELS } from '../src/status.js';
+import { createAggregator, buildPanel, formatBadgeCount, STATE_RANK, LABELS } from '../src/status.js';
 
 function make(clock = { t: 1000 }) {
   return { agg: createAggregator({ now: () => clock.t }), clock };
@@ -454,6 +454,36 @@ test('clearing the only error returns the ball to idle and a new run still works
   agg.setStatus('only', 'running');
   assert.equal(agg.snapshot().state, 'running');
   assert.equal(agg.snapshot().tone, 'thinking');
+});
+
+test('badge text counts only visible notifications, hiding zero and capping at 99+', () => {
+  assert.equal(formatBadgeCount(0), '');
+  assert.equal(formatBadgeCount(-2), '');
+  assert.equal(formatBadgeCount('bad'), '');
+  assert.equal(formatBadgeCount(1), '1');
+  assert.equal(formatBadgeCount(2), '2');
+  assert.equal(formatBadgeCount(99), '99');
+  assert.equal(formatBadgeCount(100), '99+');
+  assert.equal(formatBadgeCount(1000), '99+');
+  assert.equal(formatBadgeCount(1.9), '1');
+  assert.equal(formatBadgeCount(99.9), '99');
+  assert.equal(formatBadgeCount('4'), '4');
+});
+
+test('running tasks do not contribute to the badge; only notifications do', () => {
+  const rows = [
+    { id: 'run-a', isRunning: true, reminder: null },
+    { id: 'run-b', isRunning: true, reminder: null },
+    { id: 'wait', isRunning: true, reminder: 'waiting' },
+  ];
+  const panel = buildPanel(rows);
+  assert.equal(panel.runningCount, 2);
+  assert.equal(panel.reminderCount, 1);
+  assert.equal(formatBadgeCount(panel.reminderCount), '1');
+  const hidden = buildPanel(rows, { notifyWaiting: false });
+  assert.equal(hidden.runningCount, 2);
+  assert.equal(hidden.reminderCount, 0);
+  assert.equal(formatBadgeCount(hidden.reminderCount), '');
 });
 
 test('cleared waiting and error notifications return only for fresh events', () => {

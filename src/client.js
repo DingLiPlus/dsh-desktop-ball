@@ -13,16 +13,16 @@ window.__ModuleLoader__.load({
 
     const NS = 'desktopBallSettings';
     const ROW_KEY = '@dingniuniu/dsh-desktop-ball#dsh-desktop-ball';
-    const FIELDS = ['size', 'opacity', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration'];
+    const FIELDS = ['size', 'opacity', 'showCount', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration'];
     const DEFAULTS = Object.freeze({
-      size: 50, opacity: 0.6, showBubble: true,
+      size: 50, opacity: 0.6, showCount: true, showBubble: true,
       reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true,
       reminderDuration: 10,
     });
     const AUTO_SAVE_DELAY_MS = 250;
 
     const zh = {
-      summary: '调整 DSH 悬浮球外观、通知浮窗、通知类型与自动收起时长。',
+      summary: '调整 DSH 悬浮球外观、通知徽标、通知浮窗、通知类型与自动收起时长。',
       intro: '修改会自动保存并立即应用，无需重载插件。会话标题只在本机浮窗内存中显示，不写入日志。',
       sizeLabel: '悬浮球直径',
       sizeHint: '范围 48–96 DIP，默认 50。',
@@ -30,6 +30,8 @@ window.__ModuleLoader__.load({
       opacityLabel: '不透明度',
       opacityHint: '同步控制悬浮球与整张通知浮窗，范围 30%–100%，默认 60%；指针移入后恢复实心。',
       opacityValue: '{value}%',
+      countLabel: '显示通知数',
+      countHint: '在悬浮球右上角只显示通知数量，运行中的任务不计入；为 0 时自动隐藏，超过 99 显示 99+。数字保持清晰，不随球体透明度变淡；悬停悬浮球可展开浮窗查看任务与通知。',
       bubbleLabel: '悬停气泡',
       bubbleHint: '鼠标停在球上约 0.25 秒后显示可点击的浮窗；不用固定也能直接交互，点右上角的图钉图标可保持展开（固定后图钉变蓝）。关闭后仍可单击悬浮球打开列表、双击唤回 DSH。',
       reminderLabel: '通知浮窗',
@@ -59,7 +61,7 @@ window.__ModuleLoader__.load({
     };
 
     const en = {
-      summary: 'Adjust the desktop ball, notification panel, notification types and auto-collapse time.',
+      summary: 'Adjust the desktop ball, notification badge, notification panel, notification types and auto-collapse time.',
       intro: 'Changes are saved and applied automatically without reloading. Session titles stay in local overlay memory and are never logged.',
       sizeLabel: 'Ball diameter',
       sizeHint: '48–96 DIP, default 50.',
@@ -67,6 +69,8 @@ window.__ModuleLoader__.load({
       opacityLabel: 'Opacity',
       opacityHint: 'Controls the ball and the entire notification panel together: 30%–100%, default 60%. Hovering makes them solid.',
       opacityValue: '{value}%',
+      countLabel: 'Show notification count',
+      countHint: 'Show only the notification count at the top-right of the ball; running tasks are not included. Hidden at zero; values above 99 appear as 99+. The digits stay crisp regardless of ball opacity. Hover the ball to see running tasks and notifications in the panel.',
       bubbleLabel: 'Hover bubble',
       bubbleHint: 'Show a clickable panel after hovering about 0.25 s. The panel is interactive without pinning; click the pushpin icon at the top right to keep it open (it turns blue while pinned). Single-click opening and double-click return still work when off.',
       reminderLabel: 'Notification panel',
@@ -138,6 +142,7 @@ window.__ModuleLoader__.load({
       return {
         size: Math.round(clampNumber(v.size, 48, 96, DEFAULTS.size)),
         opacity: Math.round(clampNumber(v.opacity, 0.3, 1, DEFAULTS.opacity) * 100) / 100,
+        showCount: v.showCount === undefined ? DEFAULTS.showCount : Boolean(v.showCount),
         showBubble: v.showBubble === undefined ? DEFAULTS.showBubble : Boolean(v.showBubble),
         reminderEnabled: v.reminderEnabled === undefined ? DEFAULTS.reminderEnabled : Boolean(v.reminderEnabled),
         notifyWaiting: v.notifyWaiting === undefined ? DEFAULTS.notifyWaiting : Boolean(v.notifyWaiting),
@@ -276,6 +281,7 @@ window.__ModuleLoader__.load({
       const disabled = !writable || saving;
       const sizeId = baseId + '-size';
       const opacityId = baseId + '-opacity';
+      const countId = baseId + '-count';
       const bubbleId = baseId + '-bubble';
       const reminderId = baseId + '-reminder';
       const waitingId = baseId + '-waiting';
@@ -315,6 +321,14 @@ window.__ModuleLoader__.load({
             display: t('opacityValue', { value: Math.round(current.opacity * 100) }),
             disabled,
             onChange: (value) => edit('opacity', clampNumber(value, 30, 100, 100) / 100),
+          }),
+          h(ToggleRow, {
+            id: countId,
+            label: t('countLabel'),
+            hint: t('countHint'),
+            checked: current.showCount,
+            disabled,
+            onChange: (value) => edit('showCount', value),
           }),
           h(ToggleRow, {
             id: bubbleId,

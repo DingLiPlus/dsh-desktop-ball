@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { formatBadgeCount } from '../src/status.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = dirname(here);
@@ -58,10 +59,12 @@ function send(obj) {
 }
 function sendState(obj) {
   currentState = obj;
-  send(obj);
+  send(obj && obj.type === 'state'
+    ? { ...obj, badgeText: formatBadgeCount(obj.reminderCount) }
+    : obj);
 }
-function sendConfig() {
-  send({ type: 'config', size: 50, opacity: 0.6, showBubble: true, reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true, reminderDuration: 10, dshPid: 0 });
+function sendConfig(showCount = true) {
+  send({ type: 'config', size: 50, opacity: 0.6, showCount, showBubble: true, reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true, reminderDuration: 10, dshPid: 0 });
 }
 let outBuf = '';
 child.stdout.setEncoding('utf8');
@@ -116,6 +119,8 @@ const timer = setInterval(() => {
         sendState(JSON.parse(line.slice(4)));
       } else if (line === 'config') {
         sendConfig();
+      } else if (line === 'showcount off' || line === 'showcount on') {
+        sendConfig(line.endsWith('on'));
       } else if (line === 'close') {
         console.log('[driver] closing stdin');
         child.stdin.end();

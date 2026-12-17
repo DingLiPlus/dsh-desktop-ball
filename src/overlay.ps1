@@ -188,6 +188,7 @@ try {
 # ---------------------------------------------------------------- state
 $script:size = 50
 $script:opacityValue = 0.6
+$script:showCount = $true
 $script:showBubble = $true
 $script:reminderEnabled = $true
 $script:notifyWaiting = $true
@@ -203,6 +204,8 @@ $script:panelWidth = 352
 $script:panelCardHeight = 300
 $script:overflowTotal = 0
 $script:ballHostSize = 0
+$script:badgeText = ''
+$script:lastBadgeShown = $null
 $script:W = 0
 $script:baseLeft = 0.0
 $script:baseTop = 0.0
@@ -283,6 +286,7 @@ $xaml = @'
   <Canvas x:Name="Root" Background="{x:Null}">
     <Grid x:Name="BallHost" Background="{x:Null}">
       <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="HoverScale"/><ScaleTransform x:Name="BreathScale"/><TranslateTransform x:Name="Shake"/></TransformGroup></Grid.RenderTransform>
+      <Grid x:Name="GlassVisual">
       <Ellipse x:Name="Ball" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{StaticResource BallBrushActive}">
         <Ellipse.Effect><DropShadowEffect Color="#3AA8FF" BlurRadius="26" ShadowDepth="0" Opacity="0.6"/></Ellipse.Effect>
       </Ellipse>
@@ -315,6 +319,22 @@ $xaml = @'
         <Path.Fill><LinearGradientBrush StartPoint="0.12,0.05" EndPoint="0.88,0.95"><GradientStop Color="#F2FAFF" Offset="0"/><GradientStop Color="#C6E2FF" Offset="0.42"/><GradientStop Color="#9CCBFF" Offset="1"/></LinearGradientBrush></Path.Fill>
         <Path.Effect><DropShadowEffect Color="#03102E" BlurRadius="5" ShadowDepth="1.2" Opacity="0.55"/></Path.Effect>
       </Path>
+      </Grid>
+      <Border x:Name="CountBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="1" SnapsToDevicePixels="True" RenderTransformOrigin="0.5,0.5">
+        <Border.RenderTransform><ScaleTransform x:Name="BadgePopScale"/></Border.RenderTransform>
+        <Border.Background>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FF173153" Offset="0"/><GradientStop Color="#FF0A1A30" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.Background>
+        <Border.BorderBrush>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#B8FFFFFF" Offset="0"/><GradientStop Color="#42FFFFFF" Offset="0.55"/><GradientStop Color="#22000000" Offset="1"/>
+          </LinearGradientBrush>
+        </Border.BorderBrush>
+        <Border.Effect><DropShadowEffect Color="#020816" BlurRadius="6" ShadowDepth="1.2" Opacity="0.55" Direction="270"/></Border.Effect>
+        <TextBlock x:Name="CountText" Text="" FontFamily="Segoe UI, Microsoft YaHei UI" FontWeight="SemiBold" Foreground="#FFFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" TextOptions.TextFormattingMode="Display"/>
+      </Border>
       <Ellipse x:Name="HitBall" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="Transparent" Cursor="SizeAll"/>
     </Grid>
   </Canvas>
@@ -406,11 +426,15 @@ try {
 $script:window = $window
 $script:root = $window.FindName('Root')
 $script:ballHost = $window.FindName('BallHost')
+$script:glassVisual = $window.FindName('GlassVisual')
 $script:ball = $window.FindName('Ball')
 $script:ring = $window.FindName('Ring')
 $script:glass = $window.FindName('GlassLayer')
 $script:rim = $window.FindName('Rim')
 $script:logo = $window.FindName('Logo')
+$script:countBadge = $window.FindName('CountBadge')
+$script:countText = $window.FindName('CountText')
+$script:badgeScale = $window.FindName('BadgePopScale')
 $script:hitBall = $window.FindName('HitBall')
 $script:ballShadow = $script:ball.Effect
 try {
@@ -656,6 +680,7 @@ function Apply-Config {
         if ($op -gt 1) { $op = 1 }
         $script:opacityValue = $op
     }
+    if ($null -ne $script:pendingConfig.showCount) { $script:showCount = [bool]$script:pendingConfig.showCount }
     if ($null -ne $script:pendingConfig.showBubble) { $script:showBubble = [bool]$script:pendingConfig.showBubble }
     if ($null -ne $script:pendingConfig.reminderEnabled) { $script:reminderEnabled = [bool]$script:pendingConfig.reminderEnabled }
     if ($null -ne $script:pendingConfig.notifyWaiting) { $script:notifyWaiting = [bool]$script:pendingConfig.notifyWaiting }
@@ -673,7 +698,7 @@ function Apply-Config {
     $script:ball.Height = $sz
     $script:ballHost.Width = $script:ballHostSize
     $script:ballHost.Height = $script:ballHostSize
-    if ($script:ballHover) { $script:ballHost.Opacity = 1.0 } else { $script:ballHost.Opacity = $script:opacityValue }
+    if ($script:ballHover) { $script:glassVisual.Opacity = 1.0 } else { $script:glassVisual.Opacity = $script:opacityValue }
     $ringSize = $sz + 10
     $script:ring.Width = $ringSize
     $script:ring.Height = $ringSize
@@ -696,6 +721,29 @@ function Apply-Config {
     $script:hoverScale.CenterY = $center
     $script:breathScale.CenterX = $center
     $script:breathScale.CenterY = $center
+    $badgeH = [Math]::Round($sz * 0.36)
+    if ($badgeH -lt 18) { $badgeH = 18.0 }
+    if ($badgeH -gt 30) { $badgeH = 30.0 }
+    $badgePad = [Math]::Round($badgeH * 0.28)
+    $script:countBadge.Height = $badgeH
+    $script:countBadge.MinWidth = $badgeH
+    $script:countBadge.Padding = [System.Windows.Thickness]::new($badgePad, 0, $badgePad, 0)
+    $script:countBadge.CornerRadius = [System.Windows.CornerRadius]::new($badgeH / 2.0)
+    $script:countBadge.BorderThickness = [System.Windows.Thickness]::new([Math]::Max(1.0, $badgeH * 0.055))
+    $script:countText.FontSize = [Math]::Round($badgeH * 0.61, 1)
+    if ($null -ne $script:countBadge.Effect) {
+        $script:countBadge.Effect.BlurRadius = $badgeH * 0.34
+        $script:countBadge.Effect.ShadowDepth = $badgeH * 0.06
+    }
+    # Anchor the badge's right edge relative to the 1:30 rim point. Wider
+    # values grow left as a pill without moving its top-right anchor.
+    $rimOffset = ($sz / 2.0) * 0.70710678
+    $anchorX = $center + $rimOffset
+    $anchorY = $center - $rimOffset
+    $badgeRight = $script:ballHostSize - ($anchorX + $badgeH / 2.0)
+    $badgeTop = $anchorY - $badgeH / 2.0
+    $script:countBadge.Margin = [System.Windows.Thickness]::new(0, $badgeTop, $badgeRight, 0)
+    Update-CountBadge
 
     if (-not $script:hasShown) {
         if ($null -ne $script:saved) {
@@ -720,7 +768,7 @@ function Apply-Config {
     }
 }
 
-$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showBubble = $true; reminderEnabled = $true; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; dshPid = 0 }
+$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount = $true; showBubble = $true; reminderEnabled = $true; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; dshPid = 0 }
 
 # ---------------------------------------------------------------- tones and animations
 $script:tones = @{
@@ -773,6 +821,37 @@ function Start-Shake {
     $script:shake.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $a)
 }
 
+function Start-BadgePop {
+    if ($null -eq $script:badgeScale) { return }
+    $dur = [TimeSpan]::FromMilliseconds(150)
+    foreach ($prop in @([System.Windows.Media.ScaleTransform]::ScaleXProperty, [System.Windows.Media.ScaleTransform]::ScaleYProperty)) {
+        $a = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+        $a.Duration = $dur
+        foreach ($k in @(@(0.0, 1.0), @(0.36, 1.14), @(1.0, 1.0))) {
+            $kf = [System.Windows.Media.Animation.EasingDoubleKeyFrame]::new([double]$k[1], [System.Windows.Media.Animation.KeyTime]::FromPercent([double]$k[0]))
+            [void]$a.KeyFrames.Add($kf)
+        }
+        $script:badgeScale.BeginAnimation($prop, $a)
+    }
+}
+
+function Update-CountBadge {
+    if ($null -eq $script:countBadge -or $null -eq $script:countText) { return }
+    $text = [string]$script:badgeText
+    if (-not $script:showCount -or [string]::IsNullOrEmpty($text)) {
+        $script:countBadge.Visibility = [System.Windows.Visibility]::Collapsed
+        $script:lastBadgeShown = $null
+        return
+    }
+    $changed = ($null -ne $script:lastBadgeShown) -and ($script:lastBadgeShown -ne $text)
+    $script:lastBadgeShown = $text
+    if ($script:countText.Text -ne $text) { $script:countText.Text = $text }
+    if ($script:countBadge.Visibility -ne [System.Windows.Visibility]::Visible) {
+        $script:countBadge.Visibility = [System.Windows.Visibility]::Visible
+    }
+    if ($changed) { Start-BadgePop }
+}
+
 function Set-Tone([string]$tone) {
     if (-not $script:tones.ContainsKey($tone)) { $tone = 'idle' }
     $script:tone = $tone
@@ -810,13 +889,13 @@ function Set-BallHover([bool]$active) {
             $solidBrush = $script:window.FindResource(([string]$script:toneCfg.ball) + 'Solid')
             if ($null -ne $solidBrush) { $script:ball.Fill = $solidBrush }
         }
-        $script:ballHost.Opacity = 1.0
+        $script:glassVisual.Opacity = 1.0
     } else {
         if ($null -ne $script:toneCfg) {
             $frostedBrush = $script:window.FindResource([string]$script:toneCfg.ball)
             if ($null -ne $frostedBrush) { $script:ball.Fill = $frostedBrush }
         }
-        $script:ballHost.Opacity = $script:opacityValue
+        $script:glassVisual.Opacity = $script:opacityValue
     }
     Update-PanelAppearance
 }
@@ -1517,12 +1596,22 @@ function Handle-Line([string]$line) {
         'config' {
             $script:pendingConfig = $msg
             Apply-Config
-            Write-Log "config size=$script:size opacity=$script:opacityValue showBubble=$script:showBubble reminderEnabled=$script:reminderEnabled types=$script:notifyWaiting/$script:notifyError/$script:notifyCompleted duration=$script:reminderDuration dshPidKnown=$($script:dshPid -gt 0)"
+            Write-Log "config size=$script:size opacity=$script:opacityValue showCount=$script:showCount showBubble=$script:showBubble reminderEnabled=$script:reminderEnabled types=$script:notifyWaiting/$script:notifyError/$script:notifyCompleted duration=$script:reminderDuration dshPidKnown=$($script:dshPid -gt 0)"
         }
         'state' {
             $script:clearingNotifications = $false
             $oldSig = $script:renderedRowsKey
             $script:snapshot = $msg
+            if ($null -ne $msg.badgeText) {
+                $script:badgeText = [string]$msg.badgeText
+            } else {
+                $noticeCount = 0
+                if (Test-Number $msg.reminderCount) { $noticeCount = [Math]::Max(0, [int]$msg.reminderCount) }
+                if ($noticeCount -le 0) { $script:badgeText = '' }
+                elseif ($noticeCount -gt 99) { $script:badgeText = '99+' }
+                else { $script:badgeText = [string]$noticeCount }
+            }
+            Update-CountBadge
             $tone = 'idle'
             if ($null -ne $msg.tone) { $tone = [string]$msg.tone } elseif ($null -ne $msg.state) { $tone = [string]$msg.state }
             if ($tone -ne $script:tone) { Set-Tone $tone }

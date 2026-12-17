@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAggregator, buildPanel } from './status.js';
+import { createAggregator, buildPanel, formatBadgeCount } from './status.js';
 import { installBridge } from './bridge.js';
 
 export const name = 'dsh-desktop-ball';
@@ -61,6 +61,7 @@ function normalizeConfig(raw) {
   return {
     size: clamp(readConfigValue(cfg.size), 48, 96, 50),
     opacity: clamp(readConfigValue(cfg.opacity), 0.3, 1, 0.6),
+    showCount: bool(cfg.showCount, true),
     showBubble: showBubble === undefined ? true : Boolean(showBubble),
     reminderEnabled: bool(cfg.reminderEnabled, true),
     notifyWaiting: bool(cfg.notifyWaiting, true),
@@ -120,6 +121,13 @@ const CONFIG_DICT = {
     meta: {
       volatile: true, default: 0.6, min: 0.3, max: 1, step: 0.05,
       description: '球体不透明度，范围 0.3–1，默认 0.6（60%）。',
+    },
+  }),
+  showCount: descriptor({
+    type: 'boolean',
+    meta: {
+      volatile: true, default: true,
+      description: '是否在悬浮球右上角只显示通知数量（运行中任务不计入），默认开启；通知数为 0 时自动隐藏。',
     },
   }),
   showBubble: descriptor({
@@ -182,6 +190,7 @@ Config['~standard'] = {
         value: {
           size: makeVolatile(plain.size),
           opacity: makeVolatile(plain.opacity),
+          showCount: makeVolatile(plain.showCount),
           showBubble: makeVolatile(plain.showBubble),
           reminderEnabled: makeVolatile(plain.reminderEnabled),
           notifyWaiting: makeVolatile(plain.notifyWaiting),
@@ -468,6 +477,7 @@ export function apply(ctx, rawConfig) {
         running: snap.running, waiting: snap.waiting, error: snap.error, idle: snap.idle, total: snap.total,
         activity: snap.activity ? [snap.activity.kind, snap.activity.at] : null,
         rows: panel.rows, reminderCount: panel.reminderCount, runningCount: panel.runningCount,
+        badgeText: formatBadgeCount(panel.reminderCount),
       });
       if (key === lastKey) return;
       lastKey = key;
@@ -477,6 +487,7 @@ export function apply(ctx, rawConfig) {
         ...snap,
         runningCount: panel.runningCount,
         reminderCount: panel.reminderCount,
+        badgeText: formatBadgeCount(panel.reminderCount),
         rows: panel.rows,
       }) + '\n';
       sendLine(child, latestLine);
@@ -610,7 +621,7 @@ export function apply(ctx, rawConfig) {
       const next = normalizeConfig(rawLive);
       if (JSON.stringify(next) === JSON.stringify(live)) return;
       live = next;
-      hostLog(`config live update size=${live.size} opacity=${live.opacity} showBubble=${live.showBubble} reminderEnabled=${live.reminderEnabled} notifyWaiting=${live.notifyWaiting} notifyError=${live.notifyError} notifyCompleted=${live.notifyCompleted} reminderDuration=${live.reminderDuration}`);
+      hostLog(`config live update size=${live.size} opacity=${live.opacity} showCount=${live.showCount} showBubble=${live.showBubble} reminderEnabled=${live.reminderEnabled} notifyWaiting=${live.notifyWaiting} notifyError=${live.notifyError} notifyCompleted=${live.notifyCompleted} reminderDuration=${live.reminderDuration}`);
       sendLine(child, configLine());
       publish();
     } catch (error) {

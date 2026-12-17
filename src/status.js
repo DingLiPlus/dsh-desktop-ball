@@ -13,6 +13,18 @@
 
 export const STATE_RANK = Object.freeze({ idle: 0, running: 1, error: 2, waiting: 3 });
 
+/**
+ * Text for the optional ball badge: visible notifications only.
+ * Running tasks never contribute. Zero hides the badge; counts above 99
+ * collapse to the compact "99+" form.
+ */
+export function formatBadgeCount(notifications) {
+  const n = Number(notifications);
+  const total = Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  if (total <= 0) return '';
+  return total > 99 ? '99+' : String(total);
+}
+
 export const LABELS = Object.freeze({
   idle: '空闲',
   thinking: '思考中',
