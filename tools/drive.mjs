@@ -54,6 +54,7 @@ const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPol
 
 let ready = false;
 let currentState = null;
+let currentDshPid = 0;
 function send(obj) {
   child.stdin.write(JSON.stringify(obj) + '\n');
 }
@@ -63,8 +64,8 @@ function sendState(obj) {
     ? { ...obj, badgeText: formatBadgeCount(obj.reminderCount) }
     : obj);
 }
-function sendConfig(showCount = true, edgeSnap = true, reminderEnabled = true) {
-  send({ type: 'config', size: 50, opacity: 0.6, showCount, showBubble: true, edgeSnap, reminderEnabled, notifyWaiting: true, notifyError: true, notifyCompleted: true, reminderDuration: 10, dshPid: 0 });
+function sendConfig(showCount = true, edgeSnap = true, reminderEnabled = true, dshPid = 0) {
+  send({ type: 'config', size: 50, opacity: 0.6, showCount, showBubble: true, edgeSnap, reminderEnabled, notifyWaiting: true, notifyError: true, notifyCompleted: true, reminderDuration: 10, dshPid });
 }
 let outBuf = '';
 child.stdout.setEncoding('utf8');
@@ -161,6 +162,15 @@ const timer = setInterval(() => {
         sendConfig(true, line.endsWith('on'));
       } else if (line === 'reminder off' || line === 'reminder on') {
         sendConfig(true, true, line.endsWith('on'));
+      } else if (line.startsWith('dshpid ')) {
+        const pid = Number.parseInt(line.slice(7).trim(), 10);
+        if (Number.isInteger(pid) && pid > 0) {
+          currentDshPid = pid;
+          sendConfig(true, true, true, pid);
+          console.log('[driver] dshpid set to', pid);
+        } else {
+          console.log('[driver] invalid dshpid', line);
+        }
       } else if (line === 'close') {
         console.log('[driver] closing stdin');
         child.stdin.end();

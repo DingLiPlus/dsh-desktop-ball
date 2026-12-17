@@ -135,3 +135,43 @@ test('opening a session from the panel also clears its error reminder', () => {
   assert.match(client, /点击该会话打开或一键清零可提前解除提醒/);
   assert.match(driver, /activate-session/);
 });
+
+test('visual review round keeps rail, ball and badge changes while the panel stays classic', () => {
+  const overlay = readFileSync(resolve(root, 'src/overlay.ps1'), 'utf8');
+  const client = readFileSync(resolve(root, 'src/client.js'), 'utf8');
+  const ui = JSON.parse(readFileSync(resolve(root, 'src/ui/zh.json'), 'utf8'));
+  // Rails diverge on the blue-violet axis and glow is halved, not neon.
+  assert.match(overlay, /BarBrushIdle[\s\S]*?#DB96A1B3/);
+  assert.match(overlay, /BarBrushSubagent[\s\S]*?#F01F0E96/);
+  assert.match(overlay, /\$script:barShadow\.Opacity = \[Math\]::Min\(1\.0, \[double\]\$cfg\.shadowOpacity \* 0\.45\)/);
+  assert.match(overlay, /\$script:barShadow\.BlurRadius = \[Math\]::Max\(6\.0, \$bw \* 0\.8\)/);
+  // Error caustic blinks fast; idle rail breathes over 20 s; no idle rim sweep.
+  assert.match(overlay, /\$mode -eq 'flash'[\s\S]*?\$script:barFlowShift\.Y = \[double\]\$script:barH \* 0\.42/);
+  assert.match(overlay, /\$mode -eq 'breathe'[\s\S]*?0\.90, 1\.0, \[TimeSpan\]::FromSeconds\(\$seconds\)/);
+  assert.match(overlay, /error = @\{ flow = '#FFE0DA'; mode = 'flash'; opacity = 0\.90; seconds = 0\.35 \}/);
+  assert.match(overlay, /idle = @\{ ball = 'BallBrushIdle'; ring = '#8CA2C0'; ringOpacity = 0\.50; dash = \$null; rotate = 0/);
+  // The top rail rotates its glass canvas +90 degrees, so its travel runs
+  // backwards to keep the glow sweeping left-to-right on screen.
+  assert.match(overlay, /if \(\$script:dockSide -eq 'top'\) \{ \$from = \[double\]\$script:barH; \$to = -\[double\]\$script:barFlowHeight \}/);
+  // Lighter glass ball, etched whale, idle whale bob stay.
+  assert.match(overlay, /BallBrushActive[\s\S]*?#81071A3C/);
+  assert.match(overlay, /x:Name="Logo"[\s\S]*?Opacity="0\.85"[\s\S]*?Stroke="#C8FFFFFF"/);
+  assert.match(overlay, /x:Name="LogoBob"/);
+  // The ghost badge echoes the current tone.
+  assert.match(overlay, /function New-BadgeRingBrush/);
+  assert.match(overlay, /function New-BadgeTintBrush/);
+  assert.match(overlay, /\$script:dockBadgeRing\.BorderBrush = New-BadgeRingBrush \$toneHex/);
+  // Every fresh reminder auto-opens the panel regardless of foreground state;
+  // the old DSH-foreground gates are gone entirely.
+  assert.match(overlay, /-not \$script:notificationsPaused -and -not \$script:sessionLocked -and -not \$script:panelOpen\) \{\r?\n\s+Show-Panel 'auto'/);
+  assert.doesNotMatch(overlay, /auto panel hidden: DSH foreground/);
+  assert.doesNotMatch(overlay, /autoFromCompletion/);
+  assert.match(readFileSync(resolve(root, 'tools/drive.mjs'), 'utf8'), /dshpid /);
+  // The notification panel keeps its classic row layout after the revert.
+  assert.doesNotMatch(overlay, /\$statusPill|New-AlphaBrush|x:Name="ReminderChip"|x:Name="HeaderWhale"|\$emptyWrap|\$script:logoPathData/);
+  assert.equal(ui.emptyList, '暂时没有运行中的任务或通知');
+  // Settings page brand header stays.
+  assert.match(client, /const WHALE_PATH = 'M48\./);
+  assert.match(client, /dsb-brand-bar/);
+  assert.match(client, /brandTitle: 'DSH 桌面悬浮球'/);
+});

@@ -297,16 +297,16 @@ $xaml = @'
         SizeToContent="Manual" UseLayoutRounding="True" SnapsToDevicePixels="True">
   <Window.Resources>
     <RadialGradientBrush x:Key="BallBrushActive" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
-      <GradientStop Color="#E6EBFCFF" Offset="0"/><GradientStop Color="#CC9FE8FF" Offset="0.06"/><GradientStop Color="#B34BB0FF" Offset="0.14"/><GradientStop Color="#C02476F2" Offset="0.24"/><GradientStop Color="#D9144CB4" Offset="0.34"/><GradientStop Color="#E60C3080" Offset="0.46"/><GradientStop Color="#EB0A255F" Offset="0.62"/><GradientStop Color="#D9071B45" Offset="0.80"/><GradientStop Color="#9905122C" Offset="1"/>
+      <GradientStop Color="#C2EBFCFF" Offset="0"/><GradientStop Color="#AC9FE8FF" Offset="0.06"/><GradientStop Color="#9755B6FF" Offset="0.14"/><GradientStop Color="#A22478F2" Offset="0.24"/><GradientStop Color="#B71654BC" Offset="0.34"/><GradientStop Color="#C20F3E92" Offset="0.46"/><GradientStop Color="#C60E3170" Offset="0.62"/><GradientStop Color="#B7092256" Offset="0.80"/><GradientStop Color="#81071A3C" Offset="1"/>
     </RadialGradientBrush>
     <RadialGradientBrush x:Key="BallBrushIdle" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
-      <GradientStop Color="#E6ECF5FD" Offset="0"/><GradientStop Color="#CCBED2E8" Offset="0.07"/><GradientStop Color="#B385A0C4" Offset="0.18"/><GradientStop Color="#C2546F98" Offset="0.30"/><GradientStop Color="#D936517A" Offset="0.42"/><GradientStop Color="#E6263D5C" Offset="0.56"/><GradientStop Color="#D91A2D46" Offset="0.75"/><GradientStop Color="#99101E33" Offset="1"/>
+      <GradientStop Color="#C2EDF7FE" Offset="0"/><GradientStop Color="#ACB9D8EE" Offset="0.07"/><GradientStop Color="#977FB2D6" Offset="0.18"/><GradientStop Color="#A24F78AC" Offset="0.30"/><GradientStop Color="#B7315C96" Offset="0.42"/><GradientStop Color="#C222447C" Offset="0.56"/><GradientStop Color="#B7163266" Offset="0.75"/><GradientStop Color="#810E2448" Offset="1"/>
     </RadialGradientBrush>
     <RadialGradientBrush x:Key="BallBrushError" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
-      <GradientStop Color="#E6FFF0EB" Offset="0"/><GradientStop Color="#CCFFD3CB" Offset="0.06"/><GradientStop Color="#B3FF9E9A" Offset="0.15"/><GradientStop Color="#C0F75B65" Offset="0.26"/><GradientStop Color="#D0CA2F3D" Offset="0.38"/><GradientStop Color="#E6941A2B" Offset="0.50"/><GradientStop Color="#EB6E1320" Offset="0.66"/><GradientStop Color="#D9410A14" Offset="0.85"/><GradientStop Color="#9926050C" Offset="1"/>
+      <GradientStop Color="#C2FFF1EC" Offset="0"/><GradientStop Color="#ACFFD4CC" Offset="0.06"/><GradientStop Color="#97FF9E9A" Offset="0.15"/><GradientStop Color="#A2F75B65" Offset="0.26"/><GradientStop Color="#B0CA3147" Offset="0.38"/><GradientStop Color="#C2941E33" Offset="0.50"/><GradientStop Color="#C66E1730" Offset="0.66"/><GradientStop Color="#B7410C20" Offset="0.85"/><GradientStop Color="#81260610" Offset="1"/>
     </RadialGradientBrush>
     <RadialGradientBrush x:Key="BallBrushActiveSolid" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
-      <GradientStop Color="#FFEBFCFF" Offset="0"/><GradientStop Color="#FF9FE8FF" Offset="0.06"/><GradientStop Color="#FF4BB0FF" Offset="0.14"/><GradientStop Color="#FF2476F2" Offset="0.24"/><GradientStop Color="#FF144CB4" Offset="0.34"/><GradientStop Color="#FF0C3080" Offset="0.46"/><GradientStop Color="#FF0A255F" Offset="0.62"/><GradientStop Color="#FF071B45" Offset="0.80"/><GradientStop Color="#FF05122C" Offset="1"/>
+      <GradientStop Color="#FFEBFCFF" Offset="0"/><GradientStop Color="#FF9FE8FF" Offset="0.06"/><GradientStop Color="#FF4BB0FF" Offset="0.14"/><GradientStop Color="#FF2476F2" Offset="0.24"/><GradientStop Color="#FF1755C2" Offset="0.34"/><GradientStop Color="#FF103C8E" Offset="0.46"/><GradientStop Color="#FF0D2E66" Offset="0.62"/><GradientStop Color="#FF0A2050" Offset="0.80"/><GradientStop Color="#FF081636" Offset="1"/>
     </RadialGradientBrush>
     <RadialGradientBrush x:Key="BallBrushIdleSolid" GradientOrigin="0.24,0.18" Center="0.50,0.50" RadiusX="0.78" RadiusY="0.78">
       <GradientStop Color="#FFECF5FD" Offset="0"/><GradientStop Color="#FFBED2E8" Offset="0.07"/><GradientStop Color="#FF85A0C4" Offset="0.18"/><GradientStop Color="#FF546F98" Offset="0.30"/><GradientStop Color="#FF36517A" Offset="0.42"/><GradientStop Color="#FF263D5C" Offset="0.56"/><GradientStop Color="#FF1A2D46" Offset="0.75"/><GradientStop Color="#FF101E33" Offset="1"/>
@@ -318,52 +318,52 @@ $xaml = @'
       <GradientStop Color="#E6FFFFFF" Offset="0"/><GradientStop Color="#33E0F2FF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushIdle" StartPoint="0.12,0" EndPoint="0.88,1">
-      <GradientStop Color="#F0ECF5FD" Offset="0"/><GradientStop Color="#E0BED2E8" Offset="0.11"/><GradientStop Color="#D185A0C4" Offset="0.27"/>
-      <GradientStop Color="#DB546F98" Offset="0.46"/><GradientStop Color="#E836517A" Offset="0.67"/><GradientStop Color="#F227446C" Offset="0.86"/><GradientStop Color="#F21A2E52" Offset="1"/>
+      <GradientStop Color="#F0E9EEF4" Offset="0"/><GradientStop Color="#E0D6DDE7" Offset="0.11"/><GradientStop Color="#D1BCC5D3" Offset="0.27"/>
+      <GradientStop Color="#DB96A1B3" Offset="0.46"/><GradientStop Color="#E879879D" Offset="0.67"/><GradientStop Color="#F2657289" Offset="0.86"/><GradientStop Color="#F258647D" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushIdleSolid" StartPoint="0.12,0" EndPoint="0.88,1">
-      <GradientStop Color="#FFECF5FD" Offset="0"/><GradientStop Color="#FFD4E6FA" Offset="0.11"/><GradientStop Color="#FFA8C4E8" Offset="0.27"/>
-      <GradientStop Color="#FF6D8CBA" Offset="0.46"/><GradientStop Color="#FF486A9C" Offset="0.67"/><GradientStop Color="#FF2F4E7A" Offset="0.86"/><GradientStop Color="#FF1D3356" Offset="1"/>
+      <GradientStop Color="#FFE9EEF4" Offset="0"/><GradientStop Color="#FFDBE1EA" Offset="0.11"/><GradientStop Color="#FFC3CCD9" Offset="0.27"/>
+      <GradientStop Color="#FF9EA9BC" Offset="0.46"/><GradientStop Color="#FF8391A8" Offset="0.67"/><GradientStop Color="#FF6E7C94" Offset="0.86"/><GradientStop Color="#FF61707F" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushThinking" StartPoint="0.12,0" EndPoint="0.88,1">
       <GradientStop Color="#F0EBFCFF" Offset="0"/><GradientStop Color="#E69FE8FF" Offset="0.10"/><GradientStop Color="#D94BB0FF" Offset="0.25"/>
-      <GradientStop Color="#EB2476F2" Offset="0.45"/><GradientStop Color="#F01650BC" Offset="0.65"/><GradientStop Color="#F00E3288" Offset="0.84"/><GradientStop Color="#F309225A" Offset="1"/>
+      <GradientStop Color="#EB2476F2" Offset="0.45"/><GradientStop Color="#F01A53B4" Offset="0.65"/><GradientStop Color="#F012377F" Offset="0.84"/><GradientStop Color="#F30D2756" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushThinkingSolid" StartPoint="0.12,0" EndPoint="0.88,1">
       <GradientStop Color="#FFEDFCFF" Offset="0"/><GradientStop Color="#FFA8ECFF" Offset="0.10"/><GradientStop Color="#FF58B9FF" Offset="0.25"/>
-      <GradientStop Color="#FF2479F5" Offset="0.45"/><GradientStop Color="#FF1452C2" Offset="0.65"/><GradientStop Color="#FF0C318A" Offset="0.84"/><GradientStop Color="#FF071F57" Offset="1"/>
+      <GradientStop Color="#FF2479F5" Offset="0.45"/><GradientStop Color="#FF1A56C6" Offset="0.65"/><GradientStop Color="#FF123A85" Offset="0.84"/><GradientStop Color="#FF0C265C" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushTool" StartPoint="0.12,0" EndPoint="0.88,1">
       <GradientStop Color="#F0E6FFFC" Offset="0"/><GradientStop Color="#E695FFF2" Offset="0.10"/><GradientStop Color="#D932EFDC" Offset="0.25"/>
-      <GradientStop Color="#EB0FC5C6" Offset="0.45"/><GradientStop Color="#F0098F9F" Offset="0.65"/><GradientStop Color="#F006607D" Offset="0.84"/><GradientStop Color="#F0043E5E" Offset="1"/>
+      <GradientStop Color="#EB0FC5C6" Offset="0.45"/><GradientStop Color="#F00E8F9B" Offset="0.65"/><GradientStop Color="#F00B6377" Offset="0.84"/><GradientStop Color="#F0084059" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushToolSolid" StartPoint="0.12,0" EndPoint="0.88,1">
       <GradientStop Color="#FFE6FFFC" Offset="0"/><GradientStop Color="#FF95FFF2" Offset="0.10"/><GradientStop Color="#FF32EFDC" Offset="0.25"/>
-      <GradientStop Color="#FF0FC5C6" Offset="0.45"/><GradientStop Color="#FF098F9F" Offset="0.65"/><GradientStop Color="#FF06607D" Offset="0.84"/><GradientStop Color="#FF043E5E" Offset="1"/>
+      <GradientStop Color="#FF0FC5C6" Offset="0.45"/><GradientStop Color="#FF0E8F9B" Offset="0.65"/><GradientStop Color="#FF0B6377" Offset="0.84"/><GradientStop Color="#FF084059" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushSubagent" StartPoint="0.12,0" EndPoint="0.88,1">
-      <GradientStop Color="#F0F5EEFF" Offset="0"/><GradientStop Color="#E6DDD0FF" Offset="0.10"/><GradientStop Color="#D9A98CFF" Offset="0.25"/>
-      <GradientStop Color="#EB8058F5" Offset="0.45"/><GradientStop Color="#F05433D9" Offset="0.65"/><GradientStop Color="#F03720A8" Offset="0.84"/><GradientStop Color="#F0251684" Offset="1"/>
+      <GradientStop Color="#F0F6EFFF" Offset="0"/><GradientStop Color="#E6E1D3FF" Offset="0.10"/><GradientStop Color="#D9B28DFF" Offset="0.25"/>
+      <GradientStop Color="#EB7F49F8" Offset="0.45"/><GradientStop Color="#F04D28DE" Offset="0.65"/><GradientStop Color="#F02D16B4" Offset="0.84"/><GradientStop Color="#F01F0E96" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushSubagentSolid" StartPoint="0.12,0" EndPoint="0.88,1">
-      <GradientStop Color="#FFF5EEFF" Offset="0"/><GradientStop Color="#FFDDD0FF" Offset="0.10"/><GradientStop Color="#FFA98CFF" Offset="0.25"/>
-      <GradientStop Color="#FF8058F5" Offset="0.45"/><GradientStop Color="#FF5433D9" Offset="0.65"/><GradientStop Color="#FF3720A8" Offset="0.84"/><GradientStop Color="#FF251684" Offset="1"/>
+      <GradientStop Color="#FFF6EFFF" Offset="0"/><GradientStop Color="#FFE1D3FF" Offset="0.10"/><GradientStop Color="#FFB28DFF" Offset="0.25"/>
+      <GradientStop Color="#FF7F49F8" Offset="0.45"/><GradientStop Color="#FF4D28DE" Offset="0.65"/><GradientStop Color="#FF2D16B4" Offset="0.84"/><GradientStop Color="#FF1F0E96" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushWaiting" StartPoint="0.12,0" EndPoint="0.88,1">
       <GradientStop Color="#F0FFF8E8" Offset="0"/><GradientStop Color="#E6FFE7B0" Offset="0.10"/><GradientStop Color="#D9FFC352" Offset="0.25"/>
-      <GradientStop Color="#EBFF9D1F" Offset="0.45"/><GradientStop Color="#F0F2790D" Offset="0.65"/><GradientStop Color="#F0DA5609" Offset="0.84"/><GradientStop Color="#F0A53407" Offset="1"/>
+      <GradientStop Color="#EBFF9D1F" Offset="0.45"/><GradientStop Color="#F0EE7E1A" Offset="0.65"/><GradientStop Color="#F0D65E17" Offset="0.84"/><GradientStop Color="#F0A03E14" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushWaitingSolid" StartPoint="0.12,0" EndPoint="0.88,1">
       <GradientStop Color="#FFFFF8E8" Offset="0"/><GradientStop Color="#FFFFE7B0" Offset="0.10"/><GradientStop Color="#FFFFC352" Offset="0.25"/>
-      <GradientStop Color="#FFFF9D1F" Offset="0.45"/><GradientStop Color="#FFF2790D" Offset="0.65"/><GradientStop Color="#FFDA5609" Offset="0.84"/><GradientStop Color="#FFA53407" Offset="1"/>
+      <GradientStop Color="#FFFF9D1F" Offset="0.45"/><GradientStop Color="#FFEE7E1A" Offset="0.65"/><GradientStop Color="#FFD65E17" Offset="0.84"/><GradientStop Color="#FFA03E14" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushError" StartPoint="0.12,0" EndPoint="0.88,1">
       <GradientStop Color="#F0FFF0EB" Offset="0"/><GradientStop Color="#E6FFD3CB" Offset="0.10"/><GradientStop Color="#D9FFA6A0" Offset="0.25"/>
-      <GradientStop Color="#EBF76069" Offset="0.45"/><GradientStop Color="#F0D93645" Offset="0.65"/><GradientStop Color="#F09F2030" Offset="0.84"/><GradientStop Color="#F06F1424" Offset="1"/>
+      <GradientStop Color="#EBF76069" Offset="0.45"/><GradientStop Color="#F0D43C4C" Offset="0.65"/><GradientStop Color="#F0982836" Offset="0.84"/><GradientStop Color="#F0681D2C" Offset="1"/>
     </LinearGradientBrush>
     <LinearGradientBrush x:Key="BarBrushErrorSolid" StartPoint="0.12,0" EndPoint="0.88,1">
       <GradientStop Color="#FFFFF0EB" Offset="0"/><GradientStop Color="#FFFFD3CB" Offset="0.10"/><GradientStop Color="#FFFFA6A0" Offset="0.25"/>
-      <GradientStop Color="#FFF76069" Offset="0.45"/><GradientStop Color="#FFD93645" Offset="0.65"/><GradientStop Color="#FF9F2030" Offset="0.84"/><GradientStop Color="#FF6F1424" Offset="1"/>
+      <GradientStop Color="#FFF76069" Offset="0.45"/><GradientStop Color="#FFD43C4C" Offset="0.65"/><GradientStop Color="#FF982836" Offset="0.84"/><GradientStop Color="#FF681D2C" Offset="1"/>
     </LinearGradientBrush>
   </Window.Resources>
   <Canvas x:Name="Root" Background="{x:Null}">
@@ -382,8 +382,11 @@ $xaml = @'
           <Ellipse Canvas.Left="0" Canvas.Top="0" Width="100" Height="100">
             <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#00FFFFFF" Offset="0.66"/><GradientStop Color="#1FFFFFFF" Offset="0.86"/><GradientStop Color="#80FFFFFF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
           </Ellipse>
-          <Ellipse Canvas.Left="27" Canvas.Top="66" Width="46" Height="20" Opacity="0.55">
-            <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#99E6F4FF" Offset="0"/><GradientStop Color="#00E6F4FF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+          <Ellipse Canvas.Left="22" Canvas.Top="62" Width="56" Height="28" Opacity="0.30">
+            <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#59001A33" Offset="0"/><GradientStop Color="#00001A33" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+          </Ellipse>
+          <Ellipse Canvas.Left="30" Canvas.Top="68" Width="34" Height="14" Opacity="0.50">
+            <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#B3FFFFFF" Offset="0"/><GradientStop Color="#00FFFFFF" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
           </Ellipse>
           <Ellipse Canvas.Left="15" Canvas.Top="6" Width="70" Height="36" Opacity="0.85">
             <Ellipse.Fill><LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1"><GradientStop Color="#B8FFFFFF" Offset="0"/><GradientStop Color="#3DFFFFFF" Offset="0.55"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Ellipse.Fill>
@@ -398,9 +401,10 @@ $xaml = @'
         </Canvas>
       </Viewbox>
       <Ellipse x:Name="Rim" HorizontalAlignment="Center" VerticalAlignment="Center" Stroke="{StaticResource RimBrush}" StrokeThickness="1.2" IsHitTestVisible="False"/>
-      <Path x:Name="Logo" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" IsHitTestVisible="False">
+      <Path x:Name="Logo" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" IsHitTestVisible="False" Opacity="0.85" Stroke="#C8FFFFFF" StrokeThickness="0.8">
         <Path.Fill><LinearGradientBrush StartPoint="0.12,0.05" EndPoint="0.88,0.95"><GradientStop Color="#F2FAFF" Offset="0"/><GradientStop Color="#C6E2FF" Offset="0.42"/><GradientStop Color="#9CCBFF" Offset="1"/></LinearGradientBrush></Path.Fill>
-        <Path.Effect><DropShadowEffect Color="#03102E" BlurRadius="5" ShadowDepth="1.2" Opacity="0.55"/></Path.Effect>
+        <Path.Effect><DropShadowEffect Color="#03102E" BlurRadius="4" ShadowDepth="0.6" Opacity="0.28"/></Path.Effect>
+        <Path.RenderTransform><TranslateTransform x:Name="LogoBob"/></Path.RenderTransform>
       </Path>
       </Grid>
       <Border x:Name="CountBadge" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False" BorderThickness="1" SnapsToDevicePixels="True" RenderTransformOrigin="0.5,0.5">
@@ -442,6 +446,9 @@ $xaml = @'
             <Border.RenderTransform><TranslateTransform x:Name="BarFlowShift"/></Border.RenderTransform>
           </Border>
         </Canvas>
+        <Border x:Name="BarRimOuter" Width="8" Height="76" CornerRadius="4" BorderThickness="1.6" IsHitTestVisible="False">
+          <Border.BorderBrush><LinearGradientBrush StartPoint="0.1,0" EndPoint="0.9,1"><GradientStop Color="#4D000000" Offset="0"/><GradientStop Color="#2E000000" Offset="0.5"/><GradientStop Color="#3D000000" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
+        </Border>
         <Border x:Name="BarRim" Width="8" Height="76" CornerRadius="4" BorderThickness="0.9" IsHitTestVisible="False">
           <Border.BorderBrush><LinearGradientBrush StartPoint="0.1,0" EndPoint="0.9,1"><GradientStop Color="#F2FFFFFF" Offset="0"/><GradientStop Color="#66E0F4FF" Offset="0.5"/><GradientStop Color="#22FFFFFF" Offset="1"/></LinearGradientBrush></Border.BorderBrush>
         </Border>
@@ -648,6 +655,7 @@ $script:ring = $window.FindName('Ring')
 $script:glass = $window.FindName('GlassLayer')
 $script:rim = $window.FindName('Rim')
 $script:logo = $window.FindName('Logo')
+$script:logoBob = $window.FindName('LogoBob')
 $script:countBadge = $window.FindName('CountBadge')
 $script:countText = $window.FindName('CountText')
 $script:badgeScale = $window.FindName('BadgePopScale')
@@ -677,6 +685,7 @@ $script:barBottomCaustic = $window.FindName('BarBottomCaustic')
 $script:barFlow = $window.FindName('BarFlow')
 $script:barFlowShift = $window.FindName('BarFlowShift')
 $script:barRim = $window.FindName('BarRim')
+$script:barRimOuter = $window.FindName('BarRimOuter')
 $script:barHit = $window.FindName('BarHit')
 $script:barCountText = $script:labelWindow.FindName('DockCountText')
 $script:labelCanvas = $script:labelWindow.FindName('DockLabelCanvas')
@@ -877,7 +886,7 @@ function Update-BarMetrics {
     $script:barBody.Width = $bw
     $script:barBody.Height = $bh
     $script:barBody.CornerRadius = [System.Windows.CornerRadius]::new($radius)
-    $script:barShadow.BlurRadius = [Math]::Max(12.0, $bw * 1.55)
+    $script:barShadow.BlurRadius = [Math]::Max(6.0, $bw * 0.8)
     $script:barGloss.Width = $bw
     $script:barGloss.Height = $bh
     $script:barGloss.Clip = [System.Windows.Media.RectangleGeometry]::new([System.Windows.Rect]::new(0.0, 0.0, $bw, $bh), $radius, $radius)
@@ -885,6 +894,15 @@ function Update-BarMetrics {
     $script:barRim.Height = $bh
     $script:barRim.CornerRadius = [System.Windows.CornerRadius]::new($radius)
     $script:barRim.BorderThickness = [System.Windows.Thickness]::new([Math]::Max(0.8, $sz * 0.018))
+    # The outer dark hairline sits half a pixel outside the bright rim so the
+    # silhouette reads as two strokes over any background.
+    $outer = [Math]::Max(1.2, $sz * 0.024)
+    $script:barRimOuter.Width = $bw + $outer
+    $script:barRimOuter.Height = $bh + $outer
+    $script:barRimOuter.CornerRadius = [System.Windows.CornerRadius]::new($radius + $outer / 2.0)
+    $script:barRimOuter.BorderThickness = [System.Windows.Thickness]::new($outer * 0.5)
+    [System.Windows.Controls.Canvas]::SetLeft($script:barRimOuter, -$outer / 2.0)
+    [System.Windows.Controls.Canvas]::SetTop($script:barRimOuter, -$outer / 2.0)
     $glintW = $bw * 0.58
     $glintH = $bh * 0.29
     $script:barTopGlint.Width = $glintW
@@ -1291,20 +1309,20 @@ $script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount =
 
 # ---------------------------------------------------------------- tones and animations
 $script:tones = @{
-    idle = @{ ball = 'BallBrushIdle'; ring = '#7E96B8'; ringOpacity = 0.50; dash = $null; rotate = 0; breathFrom = 1.0; breathTo = 1.028; breathSec = 3.2; shadow = '#6C8DC2'; shadowOpacity = 0.40; title = '#5B6B85'; dot = '#8FA3BF'; hover = 1.05; shake = $false }
-    thinking = @{ ball = 'BallBrushActive'; ring = '#5AB7FF'; ringOpacity = 0.92; dash = @(2.2, 1.6); rotate = 3.2; breathFrom = 1.0; breathTo = 1.035; breathSec = 1.8; shadow = '#3AA8FF'; shadowOpacity = 0.62; title = '#1E63C7'; dot = '#2F8BF0'; hover = 1.06; shake = $false }
-    tool = @{ ball = 'BallBrushActive'; ring = '#5CE1E6'; ringOpacity = 1.0; dash = @(3.0, 1.2); rotate = 0.85; breathFrom = 1.0; breathTo = 1.04; breathSec = 0.9; shadow = '#2FD4DE'; shadowOpacity = 0.70; title = '#0B7285'; dot = '#19BFCB'; hover = 1.06; shake = $false }
-    subagent = @{ ball = 'BallBrushActive'; ring = '#9BB8FF'; ringOpacity = 0.95; dash = @(1.6, 1.2); rotate = 1.55; breathFrom = 1.0; breathTo = 1.03; breathSec = 1.5; shadow = '#6F8FFF'; shadowOpacity = 0.66; title = '#3B5BDB'; dot = '#6F8FFF'; hover = 1.06; shake = $false }
-    waiting = @{ ball = 'BallBrushActive'; ring = '#FFB020'; ringOpacity = 1.0; dash = $null; rotate = 0; breathFrom = 1.0; breathTo = 1.075; breathSec = 0.6; shadow = '#FFB020'; shadowOpacity = 0.78; title = '#B26A00'; dot = '#FFB020'; hover = 1.07; shake = $false }
-    error = @{ ball = 'BallBrushError'; ring = '#FF9A9A'; ringOpacity = 0.95; dash = @(1.2, 1.0); rotate = 0; breathFrom = 1.0; breathTo = 1.02; breathSec = 2.6; shadow = '#FF5A5F'; shadowOpacity = 0.75; title = '#C92A2F'; dot = '#E5484D'; hover = 1.06; shake = $true }
+    idle = @{ ball = 'BallBrushIdle'; ring = '#8CA2C0'; ringOpacity = 0.50; dash = $null; rotate = 0; breathFrom = 1.0; breathTo = 1.028; breathSec = 3.2; shadow = '#A9BDD9'; shadowOpacity = 0.30; title = '#5B6B85'; dot = '#8FA3BF'; hover = 1.05; shake = $false }
+    thinking = @{ ball = 'BallBrushActive'; ring = '#5AB7FF'; ringOpacity = 0.92; dash = @(2.2, 1.6); rotate = 3.2; breathFrom = 1.0; breathTo = 1.035; breathSec = 1.8; shadow = '#7FC4FF'; shadowOpacity = 0.40; title = '#1E63C7'; dot = '#2F8BF0'; hover = 1.06; shake = $false }
+    tool = @{ ball = 'BallBrushActive'; ring = '#5CE1E6'; ringOpacity = 1.0; dash = @(3.0, 1.2); rotate = 0.85; breathFrom = 1.0; breathTo = 1.04; breathSec = 0.9; shadow = '#8FE8EE'; shadowOpacity = 0.42; title = '#0B7285'; dot = '#19BFCB'; hover = 1.06; shake = $false }
+    subagent = @{ ball = 'BallBrushActive'; ring = '#A48BFF'; ringOpacity = 0.95; dash = @(1.6, 1.2); rotate = 1.55; breathFrom = 1.0; breathTo = 1.03; breathSec = 1.5; shadow = '#A5B4FF'; shadowOpacity = 0.40; title = '#3B5BDB'; dot = '#6F8FFF'; hover = 1.06; shake = $false }
+    waiting = @{ ball = 'BallBrushActive'; ring = '#FFB020'; ringOpacity = 1.0; dash = $null; rotate = 0; breathFrom = 1.0; breathTo = 1.075; breathSec = 0.6; shadow = '#FFD58A'; shadowOpacity = 0.46; title = '#B26A00'; dot = '#FFB020'; hover = 1.07; shake = $false }
+    error = @{ ball = 'BallBrushError'; ring = '#FF9A9A'; ringOpacity = 0.95; dash = @(1.2, 1.0); rotate = 0; breathFrom = 1.0; breathTo = 1.02; breathSec = 2.6; shadow = '#FFA9AC'; shadowOpacity = 0.45; title = '#C92A2F'; dot = '#E5484D'; hover = 1.06; shake = $true }
 }
 $script:barTones = @{
-    idle = @{ flow = '#E8F5FF'; mode = 'none'; opacity = 0.0; seconds = 0.0 }
+    idle = @{ flow = '#E8F5FF'; mode = 'breathe'; opacity = 0.0; seconds = 20 }
     thinking = @{ flow = '#D6F1FF'; mode = 'travel'; opacity = 0.94; seconds = 1.45 }
     tool = @{ flow = '#9DFBFF'; mode = 'travel'; opacity = 1.0; seconds = 0.72 }
     subagent = @{ flow = '#CCD6FF'; mode = 'travel'; opacity = 0.94; seconds = 1.08 }
     waiting = @{ flow = '#FFD58A'; mode = 'pulse'; opacity = 0.98; seconds = 0.62 }
-    error = @{ flow = '#FFE0DA'; mode = 'pulse'; opacity = 0.96; seconds = 0.48 }
+    error = @{ flow = '#FFE0DA'; mode = 'flash'; opacity = 0.90; seconds = 0.35 }
 }
 
 function Clear-Breath {
@@ -1330,6 +1348,22 @@ function Start-Rotate([double]$seconds) {
     $a = [System.Windows.Media.Animation.DoubleAnimation]::new(0.0, 360.0, [TimeSpan]::FromSeconds($seconds))
     $a.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
     $script:ringRotate.BeginAnimation([System.Windows.Media.RotateTransform]::AngleProperty, $a)
+}
+
+function Stop-LogoBob {
+    if ($null -eq $script:logoBob) { return }
+    $script:logoBob.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $null)
+    $script:logoBob.Y = 0.0
+}
+
+function Start-LogoBob {
+    if ($null -eq $script:logoBob) { return }
+    # Idle: the etched whale floats +-1.2 dip over 10 s so the resting ball
+    # stays alive without any glow.
+    $a = [System.Windows.Media.Animation.DoubleAnimation]::new(-1.2, 1.2, [TimeSpan]::FromSeconds(10))
+    $a.AutoReverse = $true
+    $a.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+    $script:logoBob.BeginAnimation([System.Windows.Media.TranslateTransform]::YProperty, $a)
 }
 
 function Stop-Shake {
@@ -1442,6 +1476,17 @@ function Update-DockLabel {
         [System.Windows.Controls.Canvas]::SetTop($script:dockBadgeRing, $padY)
         [System.Windows.Controls.Canvas]::SetLeft($script:barCountText, $padX + $ringPadX)
         [System.Windows.Controls.Canvas]::SetTop($script:barCountText, $padY + $ringPadY)
+        # Echo the current state: rim gradient mixes the tone color and the
+        # ring glow follows it, so the badge never reads as a lone white ghost.
+        $toneHex = '#8CA2C0'
+        if ($null -ne $script:toneCfg -and $script:toneCfg.ContainsKey('ring')) { $toneHex = [string]$script:toneCfg.ring }
+        $script:dockBadgeRing.BorderBrush = New-BadgeRingBrush $toneHex
+        $script:dockBadgeRing.Background = New-BadgeTintBrush $toneHex
+        if ($script:dockBadgeRing.Effect -is [System.Windows.Media.Effects.DropShadowEffect]) {
+            $script:dockBadgeRing.Effect.Color = [System.Windows.Media.ColorConverter]::ConvertFromString($toneHex)
+            $script:dockBadgeRing.Effect.Opacity = 0.45
+            $script:dockBadgeRing.Effect.ShadowDepth = 0.0
+        }
         # Remember the visible outline (not the shadow-padded window) in DIP.
         # Pointer polling uses it because the ghost label stays click-through.
         $script:dockBadgeRect = @{
@@ -1478,6 +1523,34 @@ function Update-CountBadge {
     }
     if ($changed) { Start-BadgePop }
     Update-DockLabel
+}
+
+function New-BadgeRingBrush([string]$hex) {
+    # The ghost badge rim blends the current state color into its luminous
+    # stroke so the badge echoes the rail without becoming a second signal.
+    $color = [System.Windows.Media.ColorConverter]::ConvertFromString($hex)
+    $bright = [System.Windows.Media.Color]::FromArgb(0xB3, $color.R, $color.G, $color.B)
+    $tint = [System.Windows.Media.Color]::FromArgb(0x99, $color.R, $color.G, $color.B)
+    $brush = [System.Windows.Media.LinearGradientBrush]::new()
+    $brush.StartPoint = [System.Windows.Point]::new(0.0, 0.0)
+    $brush.EndPoint = [System.Windows.Point]::new(0.0, 1.0)
+    [void]$brush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(0xF2, 255, 255, 255), 0.0))
+    [void]$brush.GradientStops.Add([System.Windows.Media.GradientStop]::new($bright, 0.45))
+    [void]$brush.GradientStops.Add([System.Windows.Media.GradientStop]::new($tint, 1.0))
+    return $brush
+}
+
+function New-BadgeTintBrush([string]$hex) {
+    # A barely-there state tint at the badge foot supplies the glow behind the
+    # digits while the interior stays see-through.
+    $color = [System.Windows.Media.ColorConverter]::ConvertFromString($hex)
+    $tint = [System.Windows.Media.Color]::FromArgb(0x30, $color.R, $color.G, $color.B)
+    $brush = [System.Windows.Media.LinearGradientBrush]::new()
+    $brush.StartPoint = [System.Windows.Point]::new(0.0, 0.0)
+    $brush.EndPoint = [System.Windows.Point]::new(0.0, 1.0)
+    [void]$brush.GradientStops.Add([System.Windows.Media.GradientStop]::new([System.Windows.Media.Color]::FromArgb(0, 255, 255, 255), 0.55))
+    [void]$brush.GradientStops.Add([System.Windows.Media.GradientStop]::new($tint, 1.0))
+    return $brush
 }
 
 function New-BarFlowBrush([string]$hex) {
@@ -1536,21 +1609,45 @@ function Apply-BarTone([string]$tone) {
     $barCfg = $script:barTones[$tone]
     if ($null -eq $barCfg) { $barCfg = $script:barTones['idle'] }
     $script:barShadow.Color = [System.Windows.Media.ColorConverter]::ConvertFromString([string]$cfg.shadow)
-    $script:barShadow.Opacity = [Math]::Min(1.0, [double]$cfg.shadowOpacity * 1.12)
+    $script:barShadow.Opacity = [Math]::Min(1.0, [double]$cfg.shadowOpacity * 0.45)
     $script:barFlow.Background = New-BarFlowBrush ([string]$barCfg.flow)
     $shiftProp = [System.Windows.Media.TranslateTransform]::YProperty
     $opacityProp = [System.Windows.UIElement]::OpacityProperty
     $script:barFlowShift.BeginAnimation($shiftProp, $null)
     $script:barFlow.BeginAnimation($opacityProp, $null)
+    $bodyProp = [System.Windows.UIElement]::OpacityProperty
+    $script:barBody.BeginAnimation($bodyProp, $null)
+    $script:barBody.Opacity = 1.0
     $script:barFlowShift.Y = 0.0
     $script:barFlow.Opacity = 0.0
     $mode = [string]$barCfg.mode
     $seconds = [double]$barCfg.seconds
     if ($mode -eq 'travel' -and $seconds -gt 0.0) {
-        $anim = [System.Windows.Media.Animation.DoubleAnimation]::new(-[double]$script:barFlowHeight, [double]$script:barH, [TimeSpan]::FromSeconds($seconds))
+        # The glass canvas rotates +90 degrees for the top rail, so the flow's
+        # canvas-down travel reads right-to-left there; run it backwards to
+        # keep the caustic sweeping left-to-right along the horizontal rail.
+        $from = -[double]$script:barFlowHeight
+        $to = [double]$script:barH
+        if ($script:dockSide -eq 'top') { $from = [double]$script:barH; $to = -[double]$script:barFlowHeight }
+        $anim = [System.Windows.Media.Animation.DoubleAnimation]::new($from, $to, [TimeSpan]::FromSeconds($seconds))
         $anim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
         $script:barFlowShift.BeginAnimation($shiftProp, $anim)
         $script:barFlow.Opacity = [double]$barCfg.opacity
+    } elseif ($mode -eq 'flash' -and $seconds -gt 0.0) {
+        # Error: one quick bidirectional blink of the caustic, centered on the rail.
+        $script:barFlowShift.Y = [double]$script:barH * 0.42
+        $peak = [double]$barCfg.opacity
+        $script:barFlow.Opacity = $peak
+        $anim = [System.Windows.Media.Animation.DoubleAnimation]::new($peak * 0.15, $peak, [TimeSpan]::FromSeconds($seconds))
+        $anim.AutoReverse = $true
+        $anim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+        $script:barFlow.BeginAnimation($opacityProp, $anim)
+    } elseif ($mode -eq 'breathe' -and $seconds -gt 0.0) {
+        # Idle: a very slow +-0.05 luminance breath keeps the rail alive without glow.
+        $anim = [System.Windows.Media.Animation.DoubleAnimation]::new(0.90, 1.0, [TimeSpan]::FromSeconds($seconds))
+        $anim.AutoReverse = $true
+        $anim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+        $script:barBody.BeginAnimation($bodyProp, $anim)
     } elseif ($mode -eq 'pulse' -and $seconds -gt 0.0) {
         $script:barFlowShift.Y = [double]$script:barH * 0.18
         $peak = [double]$barCfg.opacity
@@ -1589,6 +1686,7 @@ function Set-Tone([string]$tone) {
     if ([double]$cfg.rotate -gt 0) { Start-Rotate ([double]$cfg.rotate) }
     Start-Breath ([double]$cfg.breathFrom) ([double]$cfg.breathTo) ([double]$cfg.breathSec)
     if ($cfg.shake) { Start-Shake } else { Stop-Shake }
+    if ($tone -eq 'idle') { Start-LogoBob } else { Stop-LogoBob }
     Apply-BarTone $tone
     Write-Log "tone -> $tone"
 }
@@ -2506,11 +2604,6 @@ function Update-PointerAndTimers {
                 } else { $script:previewLeaveSince = [DateTime]::MinValue }
             }
             if ($script:panelOpen -and $script:panelMode -eq 'auto') {
-                if ($script:dshPid -gt 0 -and [DshBallNative]::IsForegroundProcess([uint32]$script:dshPid)) {
-                    Write-Log 'auto panel hidden: DSH foreground'
-                    Hide-Panel
-                    return
-                }
                 if ($script:autoRemainingMs -ge 0.0) {
                     $paused = Test-AutoPaused
                     if ($paused -or $script:autoLastTick -eq [DateTime]::MinValue) { $script:autoLastTick = $now }
@@ -2765,9 +2858,11 @@ function Handle-Line([string]$line) {
                 $sig = Get-RowsSignature $rows
                 if ($sig -ne $oldSig) { Update-PanelContent } else { Update-PanelHeader }
             }
+            # Every fresh reminder (waiting, error, completed) opens the panel
+            # regardless of whether DSH is foreground: the auto panel never
+            # activates, so it cannot steal focus or interrupt typing.
             if (-not $baseline -and $newKeys -gt 0) {
-                $fg = $script:dshPid -gt 0 -and [DshBallNative]::IsForegroundProcess([uint32]$script:dshPid)
-                if ($script:reminderEnabled -and -not $script:notificationsPaused -and -not $script:sessionLocked -and -not $fg -and -not $script:panelOpen) {
+                if ($script:reminderEnabled -and -not $script:notificationsPaused -and -not $script:sessionLocked -and -not $script:panelOpen) {
                     Show-Panel 'auto'
                 }
             }
