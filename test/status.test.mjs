@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAggregator, buildPanel, STATE_RANK, LABELS } from '../status.js';
+import { createAggregator, buildPanel, STATE_RANK, LABELS } from '../src/status.js';
 
 function make(clock = { t: 1000 }) {
   return { agg: createAggregator({ now: () => clock.t }), clock };

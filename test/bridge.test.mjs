@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
-import { ACK_PATH, COMMAND_PATH, installBridge } from '../bridge.js';
+import { ACK_PATH, COMMAND_PATH, installBridge } from '../src/bridge.js';
 
 class MockResponse extends EventEmitter {
   constructor() {

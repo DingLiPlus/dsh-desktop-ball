@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installWaitObservers } from '../host.js';
-import { createAggregator, buildPanel } from '../status.js';
+import { installWaitObservers } from '../src/host.js';
+import { createAggregator, buildPanel } from '../src/status.js';
 
 /** Minimal Cordis waterfall: prepended hooks run outermost and next() is optional. */
 function createWaterfall() {

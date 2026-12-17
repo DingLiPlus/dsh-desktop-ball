@@ -32,23 +32,19 @@
   },
   "type": "module",
   "exports": {
-    ".": "./host.js",
-    "./client": "./client.js",
+    ".": "./src/host.js",
+    "./client": "./src/client.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./assets/icon.svg"
   },
   "files": [
-    "host.js",
-    "bridge.js",
-    "client.js",
-    "status.js",
-    "overlay.ps1",
+    "src",
+    "assets",
     "cordis.patch.yml",
-    "locale/*.json",
-    "ui/zh.json",
-    "docs",
-    "icon.svg",
-    "logo.svg",
+    "locale",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
+    "docs/images",
     "README.md"
   ],
   "engines": {

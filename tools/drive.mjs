@@ -1,4 +1,4 @@
-// Manual driver for overlay.ps1: spawns the overlay, then polls
+// Manual driver for the WPF overlay: spawns src/overlay.ps1, then polls
 // tools/.drive-command.txt for commands so the window can be driven from
 // another terminal / agent step:
 //   state <tone>         send a sample snapshot for idle|thinking|tool|subagent|waiting|error
@@ -46,7 +46,7 @@ function sample(tone) {
 }
 
 const ps = process.env.DSH_BALL_POWERSHELL || 'powershell.exe';
-const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'overlay.ps1')], {
+const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', join(pkg, 'src', 'overlay.ps1')], {
   stdio: ['pipe', 'pipe', 'pipe'],
   windowsHide: true,
 });

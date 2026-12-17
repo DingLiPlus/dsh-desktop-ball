@@ -1,1 +1,1 @@
-![A dark liquid-glass notification panel with a blue pinned pushpin, trash icon, notifications and running sessions](images/reminder-dark.png)
+![A glowing liquid-glass status ball on the right beside a dark liquid-glass notification panel on the left, showing a waiting-for-confirmation reminder and running sessions](images/reminder-dark.png)

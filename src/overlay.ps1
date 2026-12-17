@@ -119,6 +119,7 @@ try {
 } catch { }
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$AssetDir = Join-Path (Split-Path -Parent $ScriptDir) 'assets'
 $StateDir = Join-Path $env:USERPROFILE '.dsh\desktop-ball'
 $StateFile = Join-Path $StateDir 'state.json'
 $LogFile = Join-Path $StateDir 'overlay.log'
@@ -413,7 +414,7 @@ $script:logo = $window.FindName('Logo')
 $script:hitBall = $window.FindName('HitBall')
 $script:ballShadow = $script:ball.Effect
 try {
-    $logoFile = Join-Path $ScriptDir 'logo.svg'
+$logoFile = Join-Path $AssetDir 'logo.svg'
     $logoText = [System.IO.File]::ReadAllText($logoFile, [System.Text.Encoding]::UTF8)
     $logoMatch = [regex]::Match($logoText, '\sd="([^"]+)"')
     if ($logoMatch.Success) { $script:logo.Data = [System.Windows.Media.Geometry]::Parse('F1 ' + $logoMatch.Groups[1].Value) }
