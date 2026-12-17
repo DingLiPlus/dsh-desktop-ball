@@ -1,6 +1,6 @@
 {
   "name": "@dingniuniu/dsh-desktop-ball",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Windows 桌面液态玻璃悬浮球与可操作通知浮窗：查看 DSH 会话状态与通知，并点击切回对应会话",
   "license": "MIT",
   "author": "Darli Ding",
