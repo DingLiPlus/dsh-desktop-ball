@@ -216,6 +216,35 @@ function waitingSessionId(agent) {
   return typeof agent.id === 'string' && agent.id.length > 0 ? agent.id : undefined;
 }
 
+/**
+ * Observe blocking approvals/questions without claiming them.
+ * DSH's Client forwarder is an earlier waterfall listener and can return an
+ * answer without calling next(), so these pass-through wrappers must be
+ * prepended; a normal append-only observer is skipped while the dialog is open.
+ */
+export function installWaitObservers(ctx, agg, publish, log = () => {}) {
+  const report = (message) => { try { log(message); } catch { /* diagnostics must not break DSH */ } };
+  const observers = [
+    ['approval/request', 'approval', 'approval'],
+    ['user-questions/request', 'question', 'question'],
+  ];
+  for (const [event, kind, label] of observers) {
+    ctx.on(event, async function (payload, next) {
+      const id = waitingSessionId(payload?.agent ?? this);
+      if (id !== undefined) {
+        try { agg.waitStart(id, kind); publish(); } catch (error) { report(`${label} enter failed: ${error?.message ?? error}`); }
+      }
+      try {
+        return await next();
+      } finally {
+        if (id !== undefined) {
+          try { agg.waitEnd(id, kind); publish(); } catch (error) { report(`${label} leave failed: ${error?.message ?? error}`); }
+        }
+      }
+    }, { global: true, prepend: true });
+  }
+}
+
 export function apply(ctx, rawConfig) {
   const rawLive = rawConfig !== null && typeof rawConfig === 'object' ? rawConfig : {};
   let live = normalizeConfig(rawLive);
@@ -544,33 +573,7 @@ export function apply(ctx, rawConfig) {
     }
   }, { global: true });
 
-  ctx.on('approval/request', async (req, next) => {
-    const id = waitingSessionId(req?.agent);
-    if (id !== undefined) {
-      try { agg.waitStart(id, 'approval'); publish(); } catch (error) { hostLog(`approval enter failed: ${error?.message ?? error}`); }
-    }
-    try {
-      return await next();
-    } finally {
-      if (id !== undefined) {
-        try { agg.waitEnd(id, 'approval'); publish(); } catch (error) { hostLog(`approval leave failed: ${error?.message ?? error}`); }
-      }
-    }
-  }, { global: true });
-
-  ctx.on('user-questions/request', async (request, next) => {
-    const id = waitingSessionId(request?.agent);
-    if (id !== undefined) {
-      try { agg.waitStart(id, 'question'); publish(); } catch (error) { hostLog(`question enter failed: ${error?.message ?? error}`); }
-    }
-    try {
-      return await next();
-    } finally {
-      if (id !== undefined) {
-        try { agg.waitEnd(id, 'question'); publish(); } catch (error) { hostLog(`question leave failed: ${error?.message ?? error}`); }
-      }
-    }
-  }, { global: true });
+  installWaitObservers(ctx, agg, publish, hostLog);
 
   ctx.on('subagent/start', safe((info) => {
     if (!info || typeof info.parentSessionId !== 'string') return;
