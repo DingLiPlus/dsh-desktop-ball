@@ -155,6 +155,7 @@ const CSS = [
         size: Math.round(clampNumber(v.size, 48, 96, DEFAULTS.size)),
         opacity: Math.round(clampNumber(v.opacity, 0.3, 1, DEFAULTS.opacity) * 100) / 100,
         showCount: v.showCount === undefined ? DEFAULTS.showCount : Boolean(v.showCount),
+        edgeSnap: v.edgeSnap === undefined || v.edgeSnap === null ? DEFAULTS.edgeSnap : Boolean(v.edgeSnap),
         showBubble: v.showBubble === undefined ? DEFAULTS.showBubble : Boolean(v.showBubble),
         reminderEnabled: v.reminderEnabled === undefined ? DEFAULTS.reminderEnabled : Boolean(v.reminderEnabled),
         notifyWaiting: v.notifyWaiting === undefined ? DEFAULTS.notifyWaiting : Boolean(v.notifyWaiting),

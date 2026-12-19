@@ -533,3 +533,45 @@ test('cleared waiting and error notifications return only for fresh events', () 
   agg.setError('e');
   assert.equal(agg.view().sessions.find(r => r.id === 'e').reminder, 'error');
 });
+
+test('a pending wait keeps its reminder timestamp across unrelated updates', () => {
+  const clock = { t: 1000 };
+  const { agg } = make(clock);
+  agg.ensure('w');
+  agg.waitStart('w', 'approval');
+  const first = agg.view().sessions.find(r => r.id === 'w');
+  assert.equal(first.reminder, 'waiting');
+  assert.equal(first.at, 1000);
+
+  clock.t = 3000;
+  agg.toolStart('w', 'bash');
+  agg.toolEnd('w');
+  agg.subagentStart('w', 'run-a');
+  const later = agg.view().sessions.find(r => r.id === 'w');
+  assert.equal(later.reminder, 'waiting');
+  assert.equal(later.at, 1000, 'unrelated activity must not change the reminder key');
+
+  // A genuinely new concurrent wait gets a fresh reminder timestamp.
+  clock.t = 4000;
+  agg.waitStart('w', 'question');
+  assert.equal(agg.view().sessions.find(r => r.id === 'w').at, 4000);
+  clock.t = 5000;
+  agg.waitEnd('w', 'question');
+  assert.equal(agg.view().sessions.find(r => r.id === 'w').at, 4000);
+  clock.t = 6000;
+  agg.waitEnd('w', 'approval');
+  assert.equal(agg.view().sessions.find(r => r.id === 'w').at, 6000);
+});
+
+test('subagent updates for an unknown nested parent never create a ghost session', () => {
+  const { agg } = make();
+  agg.ensure('root');
+  agg.setStatus('root', 'running');
+  agg.subagentStart('subagent-a', 'run-b');
+  agg.endTurn('subagent-a', { kind: 'completed' });
+  assert.equal(agg.snapshot().total, 1);
+  assert.equal(agg.inspect('subagent-a'), undefined);
+  assert.equal(agg.inspect('root').subagents.size, 0);
+  assert.equal(agg.view().sessions.filter(r => r.id === 'subagent-a').length, 0);
+  assert.equal(buildPanel(agg.view().sessions).reminderCount, 0);
+});

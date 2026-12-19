@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installWaitObservers } from '../src/host.js';
+import { installWaitObservers, createSessionRootMap } from '../src/host.js';
 import { createAggregator, buildPanel } from '../src/status.js';
 
 /** Minimal Cordis waterfall: prepended hooks run outermost and next() is optional. */
@@ -32,6 +32,25 @@ function deferred() {
   const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
 }
+
+test('nested subagent sessions and their waits resolve to the root user session', () => {
+  const rootAgent = { id: 'root', session: { header: { origin: 'user' } } };
+  const childA = { id: 'child-a', session: { header: { origin: 'subagent', parentSession: 'root' } } };
+  const childB = { id: 'child-b', session: { header: { origin: 'subagent', parentSession: 'child-a' } } };
+  const agents = new Map([['root', rootAgent], ['child-a', childA], ['child-b', childB]]);
+  const roots = createSessionRootMap({ agents: { get: (id) => agents.get(id) } });
+  assert.equal(roots.rootForSession('root'), 'root');
+  assert.equal(roots.rootForSession('child-a'), 'root');
+  assert.equal(roots.rootForSession('child-b'), 'root');
+  assert.equal(roots.waitSessionFor(childB), 'root');
+  assert.equal(roots.waitSessionFor(rootAgent), 'root');
+  roots.rememberAgentRoot(childB);
+  assert.equal(roots.rootForSession('child-b'), 'root');
+  assert.equal(roots.rootForSession('missing'), undefined);
+  assert.equal(roots.waitSessionFor({ id: 'orphan', session: { header: { origin: 'subagent', parentSession: 'missing' } } }), undefined);
+  roots.forget('child-b');
+  assert.equal(roots.waitSessionFor(childB), 'root', 'falls back to the live agent lineage after disposal');
+});
 
 test('question wait is visible while a claiming answerer is open and clears after it settles', async () => {
   const bus = createWaterfall();

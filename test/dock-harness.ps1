@@ -11,6 +11,10 @@ function Invoke-DockOp($op) {
     switch ([string]$op.mode) {
         'normalize' { return @{ side = (Normalize-DockSide ([string]$op.side)) } }
         'threshold' { return @{ value = (Get-DockThreshold ([double]$op.size) ([bool]$op.sticky)) } }
+        'panelleft' {
+            $margin = if ($null -ne $op.margin) { [double]$op.margin } else { 8.0 }
+            return @{ value = (Get-PanelLeftForWork -LeftEdge ([double]$op.leftEdge) -RightEdge ([double]$op.rightEdge) -CenterX ([double]$op.centerX) -CardWidth ([double]$op.cardWidth) -Gap ([double]$op.gap) -WorkLeft ([double]$op.workLeft) -WorkRight ([double]$op.workRight) -Margin $margin) }
+        }
         'hit' {
             return (Get-DockHit ([double]$op.centerX) ([double]$op.centerY) ([double]$op.size) $work ([double]$op.threshold))
         }

@@ -20,6 +20,34 @@ function Get-DockThreshold([double]$Size, [bool]$Sticky) {
     return $enter
 }
 
+function Get-PanelLeftForWork {
+    # Choose the side of the free ball that opens the card inside the ball's
+    # own monitor, flipping sides when the preferred one would cross the edge.
+    param(
+        [double]$LeftEdge, [double]$RightEdge, [double]$CenterX, [double]$CardWidth,
+        [double]$Gap, [double]$WorkLeft, [double]$WorkRight, [double]$Margin = 8.0
+    )
+    $minX = $WorkLeft + $Margin
+    $maxX = $WorkRight - $CardWidth - $Margin
+    if ($maxX -lt $minX) { $maxX = $minX }
+    $rightLeft = $RightEdge + $Gap
+    $leftLeft = $LeftEdge - $Gap - $CardWidth
+    $fitsRight = ($rightLeft -ge $minX -and $rightLeft -le $maxX)
+    $fitsLeft = ($leftLeft -ge $minX -and $leftLeft -le $maxX)
+    $preferRight = $CenterX -lt (($WorkLeft + $WorkRight) / 2.0)
+    if ($preferRight) {
+        if ($fitsRight) { $cardLeft = $rightLeft }
+        elseif ($fitsLeft) { $cardLeft = $leftLeft }
+        else { $cardLeft = $rightLeft }
+    } else {
+        if ($fitsLeft) { $cardLeft = $leftLeft }
+        elseif ($fitsRight) { $cardLeft = $rightLeft }
+        else { $cardLeft = $leftLeft }
+    }
+    if ($cardLeft -lt $minX) { $cardLeft = $minX } elseif ($cardLeft -gt $maxX) { $cardLeft = $maxX }
+    return $cardLeft
+}
+
 function Get-DockHit([double]$CenterX, [double]$CenterY, [double]$Size, $Work, [double]$Threshold) {
     $radius = $Size / 2.0
     $leftGap = ($CenterX - $radius) - [double]$Work.left

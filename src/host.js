@@ -235,12 +235,73 @@ function waitingSessionId(agent) {
 }
 
 /**
+ * Resolve live subagent sessions to their top-level user session. Subagent
+ * lifecycle payloads carry the *direct* creator, which can itself be a
+ * subagent when the configured depth allows grandchildren.
+ */
+export function createSessionRootMap(ctx) {
+  const rootBySession = new Map();
+
+  function rootForSession(sessionId, seen = new Set()) {
+    if (typeof sessionId !== 'string' || sessionId.length === 0 || seen.has(sessionId)) return undefined;
+    if (rootBySession.has(sessionId)) return rootBySession.get(sessionId);
+    seen.add(sessionId);
+    let agent;
+    try { agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sessionId) : undefined; } catch { agent = undefined; }
+    if (!agent) return undefined;
+    const header = headerOf(agent);
+    if (header?.origin === 'subagent') {
+      const parent = typeof header.parentSession === 'string' ? header.parentSession : '';
+      const root = rootForSession(parent, seen);
+      if (root) rootBySession.set(sessionId, root);
+      return root;
+    }
+    rootBySession.set(sessionId, sessionId);
+    return sessionId;
+  }
+
+  function link(sessionId, root) {
+    if (typeof sessionId === 'string' && sessionId.length > 0 && typeof root === 'string' && root.length > 0) {
+      rootBySession.set(sessionId, root);
+    }
+  }
+
+  function rememberAgentRoot(agent) {
+    if (!agent || typeof agent.id !== 'string' || agent.id.length === 0) return;
+    const header = headerOf(agent);
+    if (header?.origin === 'subagent') {
+      const parent = typeof header.parentSession === 'string' ? header.parentSession : '';
+      const root = rootForSession(parent);
+      if (root) rootBySession.set(agent.id, root);
+    } else {
+      rootBySession.set(agent.id, agent.id);
+    }
+  }
+
+  function forget(sessionId) {
+    if (typeof sessionId === 'string') rootBySession.delete(sessionId);
+  }
+
+  function waitSessionFor(agent) {
+    if (!agent) return undefined;
+    const header = headerOf(agent);
+    if (header?.origin === 'subagent') {
+      const parent = typeof header.parentSession === 'string' ? header.parentSession : '';
+      return parent ? rootForSession(parent) : undefined;
+    }
+    return typeof agent.id === 'string' && agent.id.length > 0 ? agent.id : undefined;
+  }
+
+  return { rootForSession, link, rememberAgentRoot, forget, waitSessionFor };
+}
+
+/**
  * Observe blocking approvals/questions without claiming them.
  * DSH's Client forwarder is an earlier waterfall listener and can return an
  * answer without calling next(), so these pass-through wrappers must be
  * prepended; a normal append-only observer is skipped while the dialog is open.
  */
-export function installWaitObservers(ctx, agg, publish, log = () => {}) {
+export function installWaitObservers(ctx, agg, publish, log = () => {}, resolveSessionId = waitingSessionId) {
   const report = (message) => { try { log(message); } catch { /* diagnostics must not break DSH */ } };
   const observers = [
     ['approval/request', 'approval', 'approval'],
@@ -248,7 +309,7 @@ export function installWaitObservers(ctx, agg, publish, log = () => {}) {
   ];
   for (const [event, kind, label] of observers) {
     ctx.on(event, async function (payload, next) {
-      const id = waitingSessionId(payload?.agent ?? this);
+      const id = resolveSessionId(payload?.agent ?? this);
       if (id !== undefined) {
         try { agg.waitStart(id, kind); publish(); } catch (error) { report(`${label} enter failed: ${error?.message ?? error}`); }
       }
@@ -277,6 +338,7 @@ export function apply(ctx, rawConfig) {
 
   const agg = createAggregator();
   const logger = ctx.logger;
+  const sessionRoots = createSessionRootMap(ctx);
 
   // ------------------------------------------------------------ overlay child process
   let child = null;
@@ -455,13 +517,15 @@ export function apply(ctx, rawConfig) {
       hostLog(`overlay process error: ${error?.message ?? error}`);
     });
 
-    proc.on('exit', (code, signal) => {
+  // `close` also fires when spawn itself fails (after `error`), whereas `exit`
+  // is not guaranteed for a process that never started. Supervise both cases.
+  proc.on('close', (code, signal) => {
       if (errBuf.trim().length > 0) {
         hostLog('overlay stderr at exit: ' + errBuf.replace(/\s+/g, ' ').slice(0, 600));
         errBuf = '';
       }
       if (child === proc) child = null;
-      hostLog(`overlay exited code=${code} signal=${signal} stopping=${stopping} suppressed=${suppressed}`);
+    hostLog(`overlay closed code=${code} signal=${signal} stopping=${stopping} suppressed=${suppressed}`);
       if (stopping || suppressed) return;
       if (restartTimer) clearTimeout(restartTimer);
       restartTimer = setTimeout(() => {
@@ -533,6 +597,7 @@ export function apply(ctx, rawConfig) {
   }
 
   try {
+    for (const agent of ctx.agents.list()) sessionRoots.rememberAgentRoot(agent);
     for (const agent of ctx.agents.list()) {
       if (!isTopAgent(agent)) continue;
       agg.ensure(agent.id);
@@ -548,6 +613,7 @@ export function apply(ctx, rawConfig) {
   const safe = (fn) => (...args) => { try { fn(...args); } catch (error) { hostLog(`listener failed: ${error?.message ?? error}`); } };
 
   ctx.on('agent/created', safe(({ agent }) => {
+    sessionRoots.rememberAgentRoot(agent);
     if (!isTopAgent(agent)) return;
     agg.ensure(agent.id);
     refreshMeta(agent);
@@ -568,6 +634,7 @@ export function apply(ctx, rawConfig) {
   }), { global: true });
 
   ctx.on('agent/disposed', safe(({ agent }) => {
+    if (agent && typeof agent.id === 'string') sessionRoots.forget(agent.id);
     if (!isTopAgent(agent)) return;
     agg.remove(agent.id);
     publish();
@@ -594,22 +661,28 @@ export function apply(ctx, rawConfig) {
     }
   }, { global: true });
 
-  installWaitObservers(ctx, agg, publish, hostLog);
+  installWaitObservers(ctx, agg, publish, hostLog, sessionRoots.waitSessionFor);
 
   ctx.on('subagent/start', safe((info) => {
     if (!info || typeof info.parentSessionId !== 'string') return;
-    agg.subagentStart(info.parentSessionId, typeof info.runId === 'string' ? info.runId : undefined);
+    const root = sessionRoots.rootForSession(info.parentSessionId) || info.parentSessionId;
+    if (typeof info.id === 'string' && info.id.length > 0) sessionRoots.link(info.id, root);
+    agg.subagentStart(root, typeof info.runId === 'string' ? info.runId : undefined);
     publish();
   }), { global: true });
 
   ctx.on('subagent/end', safe((info) => {
     if (!info || typeof info.parentSessionId !== 'string') return;
-    agg.subagentEnd(info.parentSessionId, typeof info.runId === 'string' ? info.runId : undefined);
+    const root = sessionRoots.rootForSession(info.parentSessionId) || info.parentSessionId;
+    agg.subagentEnd(root, typeof info.runId === 'string' ? info.runId : undefined);
     publish();
   }), { global: true });
 
   ctx.on('session/event', safe((session, event) => {
     if (!event) return;
+    // Subagent transcripts never drive user reminders or titles; their runs
+    // surface on the owning top-level session through subagent/start|end.
+    if (session?.header?.origin === 'subagent') return;
     const id = session?.id ?? session?.header?.id;
     if (typeof id !== 'string' || id.length === 0) return;
     if (event.type === 'turn/end') {

@@ -266,6 +266,7 @@ $script:barWork = $null
 $script:labelShown = $false
 $script:dockBadgeRect = $null
 $script:lastActivityText = ''
+$script:rowTimeSlots = [System.Collections.ArrayList]::new()
 $script:previewLeaveSince = [DateTime]::MinValue
 $script:panelTheme = 'light'
 $script:notificationsPaused = $false
@@ -1030,7 +1031,6 @@ function Set-CompactPosition([double]$x, [double]$y) {
 }
 
 function Get-PanelPlacement {
-    $vs = Get-VirtualScreen
     $cardW = [double]$script:panelWidth
     $cardH = [double]$script:panelCardHeight
     $pad = [double]$script:panelPad
@@ -1041,6 +1041,7 @@ function Get-PanelPlacement {
     $ballCenterX = $script:baseLeft + $script:margin + $script:ballHostSize / 2.0
     $ballCenterY = $script:baseTop + $script:margin + $script:ballHostSize / 2.0
     if ($script:collapsed) {
+        $work = $script:barWork
         $ballCenterX = $script:baseLeft + $script:W / 2.0
         $ballCenterY = $script:baseTop + $script:W / 2.0
         $placeRight = ($script:dockSide -eq 'left')
@@ -1067,17 +1068,17 @@ function Get-PanelPlacement {
             }
         }
     } else {
-        $placeRight = $ballCenterX -lt ($vs.left + $vs.width / 2.0)
-        if ($placeRight) { $cardLeft = $script:baseLeft + $script:margin + $script:ballHostSize + $script:gap }
-        else { $cardLeft = $script:baseLeft + $script:margin - $script:gap - $cardW }
+        $work = Get-MonitorWorkArea $ballCenterX $ballCenterY
+        $cardLeft = Get-PanelLeftForWork -LeftEdge ($script:baseLeft + $script:margin) -RightEdge ($script:baseLeft + $script:margin + $script:ballHostSize) -CenterX $ballCenterX -CardWidth $cardW -Gap ([double]$script:gap) -WorkLeft ([double]$work.left) -WorkRight ([double]$work.right)
     }
     if ($null -eq $cardTop) { $cardTop = $ballCenterY - $cardH / 2.0 }
-    $minX = $vs.left + 8.0
-    $maxX = $vs.left + $vs.width - $cardW - 8.0
+    if ($null -eq $work) { $work = Get-MonitorWorkArea $ballCenterX $ballCenterY }
+    $minX = [double]$work.left + 8.0
+    $maxX = [double]$work.right - $cardW - 8.0
     if ($maxX -lt $minX) { $maxX = $minX }
     if ($cardLeft -lt $minX) { $cardLeft = $minX } elseif ($cardLeft -gt $maxX) { $cardLeft = $maxX }
-    $minY = $vs.top + 8.0
-    $maxY = $vs.top + $vs.height - $cardH - 8.0
+    $minY = [double]$work.top + 8.0
+    $maxY = [double]$work.bottom - $cardH - 8.0
     if ($maxY -lt $minY) { $maxY = $minY }
     if ($cardTop -lt $minY) { $cardTop = $minY } elseif ($cardTop -gt $maxY) { $cardTop = $maxY }
     return @{ left = $cardLeft - $leftPad; top = $cardTop - $topPad; leftPad = $leftPad; rightPad = $rightPad; topPad = $topPad; bottomPad = $bottomPad }
@@ -1298,6 +1299,7 @@ function Apply-Config {
     }
     Update-DockLabel
     Set-CompactWindow
+    if ($script:hasShown) { Save-Position }
     Update-PanelAppearance
     if ($script:panelOpen) {
         if ($script:panelCard.Height -ne $script:panelCardHeight) { Update-PanelContent -Force }
@@ -1406,6 +1408,7 @@ function Hide-DockLabel {
 function Update-DockLabel {
     try {
         if ($null -eq $script:labelWindow -or $null -eq $script:barCountText) { return }
+        if ($script:sessionLocked) { Hide-DockLabel; return }
         $text = [string]$script:badgeText
         # The panel already shows the count while open, so the subtle side
         # text yields to it and returns when the panel closes.
@@ -1920,11 +1923,15 @@ function Enter-BarMode([string]$side, [bool]$animated) {
         if ($null -ne $script:barAnim) { Stop-BarAnim }
         $script:dockPreviewSide = ''
         $script:dockSide = $normalized
-        $script:collapsed = $true
-        Set-BarOrientation $normalized
-        $script:ballHost.Visibility = [System.Windows.Visibility]::Collapsed
-        $script:barHost.Visibility = [System.Windows.Visibility]::Visible
-        Update-BarAppearance ([bool]$script:ballHover)
+    $script:collapsed = $true
+    Set-BarOrientation $normalized
+    $script:ballHost.Visibility = [System.Windows.Visibility]::Collapsed
+    $script:barHost.Visibility = [System.Windows.Visibility]::Visible
+    # Rebuild the tone animation now that the rail orientation is known: the
+    # top rail rotates its glass canvas, so travel must run right-to-left in
+    # local coordinates to read left-to-right on screen.
+    if (-not [string]::IsNullOrEmpty($script:tone)) { Apply-BarTone $script:tone }
+    else { Update-BarAppearance ([bool]$script:ballHover) }
         $fromX = [double]$script:baseLeft
         $fromY = [double]$script:baseTop
         $fromCX = $fromX + $script:W / 2.0
@@ -2012,6 +2019,7 @@ function Exit-BarMode {
     $script:collapsed = $false
     $script:dockSide = ''
     Set-BarOrientation ''
+    if (-not [string]::IsNullOrEmpty($script:tone)) { Apply-BarTone $script:tone }
     Update-DockLabel
     $script:barHost.Visibility = [System.Windows.Visibility]::Collapsed
     $script:ballHost.Visibility = [System.Windows.Visibility]::Visible
@@ -2151,9 +2159,21 @@ function Get-ActivityText {
 
 function Update-PanelActivity {
     $text = Get-ActivityText
-    if ($text -eq $script:lastActivityText) { return }
-    $script:lastActivityText = $text
-    if ($script:panelOpen) { $script:activityText.Text = $text }
+    if ($text -ne $script:lastActivityText) {
+        $script:lastActivityText = $text
+        if ($script:panelOpen) { $script:activityText.Text = $text }
+    }
+    Update-PanelRowTimes
+}
+
+function Update-PanelRowTimes {
+    if (-not $script:panelOpen) { return }
+    foreach ($slot in @($script:rowTimeSlots)) {
+        try {
+            $text = Get-RelativeTime $slot.at
+            if ($slot.block.Text -ne $text) { $slot.block.Text = $text }
+        } catch { }
+    }
 }
 
 function Get-RowsSignature($rows) {
@@ -2331,6 +2351,7 @@ function New-RowControl($row) {
     $time.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Right
     $time.Margin = [System.Windows.Thickness]::new(0, 1, 0, 0)
     $time.Text = Get-RelativeTime $row.at
+    [void]$script:rowTimeSlots.Add(@{ block = $time; at = $row.at })
     [void]$meta.Children.Add($status); [void]$meta.Children.Add($time)
     [System.Windows.Controls.Grid]::SetColumn($meta, 2)
     [void]$grid.Children.Add($meta)
@@ -2397,6 +2418,7 @@ function Update-PanelContent([switch]$Force) {
     if ($script:panelOpen) { $oldOffset = $script:panelScroll.VerticalOffset }
     $script:renderedRowsKey = $sig
     $script:panelItems.Children.Clear()
+    $script:rowTimeSlots.Clear()
     $t = $script:themes[$script:panelTheme]
     $script:overflowTotal = 0
     if ($rows.Count -eq 0) {
@@ -2634,12 +2656,19 @@ function Update-LockState {
         if ($locked) {
             $script:previewTimer.Stop(); $script:singleTimer.Stop()
             Hide-Panel
+            Hide-DockLabel
+            try {
+                $script:guideHideTimer.Stop()
+                $script:guideWindow.Hide()
+                $script:dockGuideShown = $false
+            } catch { }
             try { $script:window.Hide() } catch { }
             Write-Log 'session locked: overlay hidden and reminders suppressed'
         } else {
             $script:firstSnapshot = $true
             try { $script:window.Show() } catch { Write-Log 'window show after unlock failed' }
             Update-HotState
+            Update-DockLabel
             Write-Log 'session unlocked: overlay restored without replay'
         }
     } catch { Write-Log 'lock poll failed' }
@@ -2730,6 +2759,9 @@ function Invoke-PinToggle {
     }
     Update-PanelContent -Force
     Apply-PanelExStyle
+    if ($target -eq 'auto') {
+        try { [System.Windows.Input.Keyboard]::ClearFocus() } catch { }
+    }
     Update-PanelAppearance
     Update-PanelFooter
     Write-Log "pin control: unpin panel -> $target"
@@ -2861,11 +2893,23 @@ function Handle-Line([string]$line) {
             # Every fresh reminder (waiting, error, completed) opens the panel
             # regardless of whether DSH is foreground: the auto panel never
             # activates, so it cannot steal focus or interrupt typing.
-            if (-not $baseline -and $newKeys -gt 0) {
-                if ($script:reminderEnabled -and -not $script:notificationsPaused -and -not $script:sessionLocked -and -not $script:panelOpen) {
-                    Show-Panel 'auto'
-                }
-            }
+if (-not $baseline -and $newKeys -gt 0) {
+if ($script:reminderEnabled -and -not $script:notificationsPaused -and -not $script:sessionLocked) {
+if (-not $script:panelOpen) {
+Show-Panel 'auto'
+} elseif ($script:panelMode -eq 'auto') {
+$ms = if ([double]$script:reminderDuration -gt 0) { [double]$script:reminderDuration * 1000.0 } else { -1.0 }
+$script:autoRemainingMs = $ms
+$script:autoLastTick = [DateTime]::UtcNow
+$script:panelInteractiveAt = [DateTime]::UtcNow
+Update-PanelFooter
+Write-Log 'auto panel countdown refreshed for new reminder'
+} elseif ($script:panelMode -eq 'pinned' -and $script:pinnedFromMode -eq 'auto') {
+$script:pinnedAutoRemainingMs = if ([double]$script:reminderDuration -gt 0) { [double]$script:reminderDuration * 1000.0 } else { -1.0 }
+Write-Log 'pinned auto countdown refreshed for new reminder'
+}
+}
+}
         }
         'activation-result' { Handle-ActivationResult $msg }
         'ping' { Write-Stdout '{"type":"pong"}' }

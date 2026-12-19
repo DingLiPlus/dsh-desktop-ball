@@ -60,15 +60,12 @@ export function createAggregator({ now = () => Date.now() } = {}) {
   const sessions = new Map();
   /** @type {{kind: string, label: string, at: number} | null} */
   let activity = null;
-  /** @type {Set<string>} */
-  const seenSubagentRuns = new Set();
-
   function slot(id) {
     let s = sessions.get(id);
     if (s === undefined) {
       const t = now();
       s = {
-        status: 'idle', tools: 0, waiting: 0, waitKinds: [], waitMuted: false, error: false, errorAt: 0,
+        status: 'idle', tools: 0, waiting: 0, waitKinds: [], waitMuted: false, waitAt: 0, error: false, errorAt: 0,
         completedAt: 0, completedUnread: false, subagents: new Set(), lastTool: null,
         title: '', createdAt: 0, updatedAt: t, runningAt: 0,
       };
@@ -130,6 +127,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       s.waiting = 0;
       s.waitKinds = [];
       s.waitMuted = false;
+      s.waitAt = 0;
       s.subagents.clear();
       s.lastTool = null;
     }
@@ -161,7 +159,11 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     // A newly arrived wait is a new notification, even when an earlier
     // pending wait was cleared while it remained unresolved.
     s.waitMuted = false;
-    s.updatedAt = now();
+    // Only a new wait refreshes the reminder timestamp. Unrelated activity
+    // (tool/subagent updates) must not make the same pending wait look new.
+    const t = now();
+    s.waitAt = t;
+    s.updatedAt = t;
     touch('wait', LABELS.waiting);
   }
 
@@ -180,7 +182,10 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       }
     }
     s.waiting = s.waitKinds.length;
-    if (s.waiting === 0) s.waitMuted = false;
+    if (s.waiting === 0) {
+      s.waitMuted = false;
+      s.waitAt = 0;
+    }
     s.updatedAt = now();
   }
 
@@ -209,6 +214,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     s.waiting = 0;
     s.waitKinds = [];
     s.waitMuted = false;
+    s.waitAt = 0;
     s.subagents.clear();
     s.lastTool = null;
     const t = now();
@@ -279,12 +285,14 @@ export function createAggregator({ now = () => Date.now() } = {}) {
   /** A subagent run is attributed to its parent session; it never counts as its own session. */
   function subagentStart(parentSessionId, runId) {
     if (!cleanId(parentSessionId)) return;
-    const s = slot(parentSessionId);
+    // Never create a visible session for an unknown parent: that would turn a
+    // nested subagent's direct creator into a ghost top-level session.
+    const s = sessions.get(parentSessionId);
+    if (s === undefined) return;
     const key = typeof runId === 'string' && runId.length > 0 ? runId : `anon-${s.subagents.size}`;
     if (s.subagents.has(key)) return;
     s.subagents.add(key);
     s.updatedAt = now();
-    seenSubagentRuns.add(key);
     touch('subagent', LABELS.subagent);
   }
 
@@ -383,7 +391,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
         reminder = s.waitMuted ? null : 'waiting';
         waitKind = s.waitKinds.includes('approval') ? 'approval' : s.waitKinds.includes('question') ? 'question' : 'general';
         label = waitKind === 'approval' ? LABELS.waitApproval : waitKind === 'question' ? LABELS.waitQuestion : LABELS.waitGeneral;
-        at = s.updatedAt;
+        at = s.waitAt || s.updatedAt;
       } else if (st === 'error') {
         tone = 'error';
         reminder = 'error';
@@ -420,7 +428,6 @@ export function createAggregator({ now = () => Date.now() } = {}) {
 
   function reset() {
     sessions.clear();
-    seenSubagentRuns.clear();
     activity = null;
   }
 

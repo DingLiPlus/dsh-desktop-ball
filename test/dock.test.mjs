@@ -40,6 +40,24 @@ test('magnet range scales gently with ball diameter and has release hysteresis',
   cases.forEach(([, , expected], index) => near(results[index].value, expected));
 });
 
+test('free-ball panel placement uses the ball monitor and flips before crossing its edge', winOnly, () => {
+  const base = { mode: 'panelleft', cardWidth: 352, gap: 10, margin: 8 };
+  const results = callBatch([
+    // Right edge of a left-side secondary monitor: right would cross into primary.
+    { ...base, leftEdge: -113, rightEdge: -53, centerX: -83, workLeft: -1920, workRight: 0 },
+    // Left side of primary: the card opens right; right side opens left.
+    { ...base, leftEdge: 20, rightEdge: 80, centerX: 50, workLeft: 0, workRight: 1920 },
+    { ...base, leftEdge: 1830, rightEdge: 1890, centerX: 1860, workLeft: 0, workRight: 1920 },
+    // Center of the primary monitor prefers the right side.
+    { ...base, leftEdge: 800, rightEdge: 860, centerX: 830, workLeft: 0, workRight: 1920 },
+  ]);
+  near(results[0].value, -475);
+  near(results[1].value, 90);
+  near(results[2].value, 1468);
+  near(results[3].value, 870);
+  assert.ok(results[0].value >= -1920 + 8 && results[0].value + 352 <= 0 - 8);
+});
+
 test('magnetic hit detects each side from the visible contour, not the transparent window margin', winOnly, () => {
   const cases = [[68, 500, 'left'], [90, 500, ''], [1876, 500, 'right'], [1840, 500, ''], [800, 68, 'top'], [800, 1036, 'bottom']];
   const results = callBatch(cases.map(([centerX, centerY]) => ({ mode: 'hit', centerX, centerY, size: 48, threshold: 45, work: wide })));

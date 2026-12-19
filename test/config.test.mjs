@@ -37,6 +37,20 @@ test('new config preserves existing normalization, clamping and notification cho
   assert.equal(stack({ reminderDuration: 17 }).reminderDuration, 10);
 });
 
+test('settings page normalization keeps edgeSnap, including an explicit false', () => {
+  const client = readFileSync(resolve(root, 'src/client.js'), 'utf8');
+  const defaultsSrc = client.match(/const DEFAULTS = Object\.freeze\(\{[\s\S]*?\}\);/);
+  const clampSrc = client.match(/function clampNumber\([\s\S]*?\n    \}/);
+  const normalizeSrc = client.match(/function normalizeValues\([\s\S]*?\n    \}/);
+  assert.ok(defaultsSrc && clampSrc && normalizeSrc);
+  const normalizeValues = new Function(`${defaultsSrc[0]}\n${clampSrc[0]}\n${normalizeSrc[0]}\nreturn normalizeValues;`)();
+  assert.equal(normalizeValues({ edgeSnap: false }).edgeSnap, false);
+  assert.equal(normalizeValues({ edgeSnap: true }).edgeSnap, true);
+  assert.equal(normalizeValues({}).edgeSnap, true);
+  assert.equal(normalizeValues({ edgeSnap: null }).edgeSnap, true);
+  assert.equal(Object.hasOwn(normalizeValues({ edgeSnap: false }), 'edgeSnap'), true);
+});
+
 test('Config schema validates and exposes a volatile edgeSnap field with an explanatory label', () => {
   assert.equal(Config.dict.edgeSnap.type, 'boolean');
   assert.equal(Config.dict.edgeSnap.meta.default, true);
@@ -163,7 +177,7 @@ test('visual review round keeps rail, ball and badge changes while the panel sta
   assert.match(overlay, /\$script:dockBadgeRing\.BorderBrush = New-BadgeRingBrush \$toneHex/);
   // Every fresh reminder auto-opens the panel regardless of foreground state;
   // the old DSH-foreground gates are gone entirely.
-  assert.match(overlay, /-not \$script:notificationsPaused -and -not \$script:sessionLocked -and -not \$script:panelOpen\) \{\r?\n\s+Show-Panel 'auto'/);
+  assert.match(overlay, /-not \$script:notificationsPaused -and -not \$script:sessionLocked\) \{\r?\nif \(-not \$script:panelOpen\) \{\r?\nShow-Panel 'auto'/);
   assert.doesNotMatch(overlay, /auto panel hidden: DSH foreground/);
   assert.doesNotMatch(overlay, /autoFromCompletion/);
   assert.match(readFileSync(resolve(root, 'tools/drive.mjs'), 'utf8'), /dshpid /);
@@ -174,4 +188,29 @@ test('visual review round keeps rail, ball and badge changes while the panel sta
   assert.match(client, /const WHALE_PATH = 'M48\./);
   assert.match(client, /dsb-brand-bar/);
   assert.match(client, /brandTitle: 'DSH 桌面悬浮球'/);
+});
+
+test('review fixes keep supervision, locked labels, timers and top-rail tone rebuilds wired', () => {
+  const host = readFileSync(resolve(root, 'src/host.js'), 'utf8');
+  const overlay = readFileSync(resolve(root, 'src/overlay.ps1'), 'utf8');
+  // A process that failed to spawn only emits close, so supervision listens there.
+  assert.match(host, /proc\.on\('close', \(code, signal\) =>/);
+  assert.doesNotMatch(host, /proc\.on\('exit',/);
+  // Nested subagent lifecycle payloads carry the child id; session transcripts are skipped.
+  assert.match(host, /sessionRoots\.link\(info\.id, root\)/);
+  assert.match(host, /session\?\.header\?\.origin === 'subagent'\) return/);
+  // A new reminder resets auto countdowns and pinned-from-auto saved time.
+  assert.match(overlay, /auto panel countdown refreshed for new reminder/);
+  assert.match(overlay, /pinned auto countdown refreshed for new reminder/);
+  assert.match(overlay, /rowTimeSlots\.Add\(@\{ block = \$time; at = \$row\.at \}\)/);
+  assert.match(overlay, /function Update-PanelRowTimes/);
+  // Lock screen and unlock both update the independent label window.
+  assert.match(overlay, /if \(\$script:sessionLocked\) \{ Hide-DockLabel; return \}/);
+  assert.match(overlay, /Hide-Panel\r?\n\s+Hide-DockLabel/);
+  assert.match(overlay, /Update-HotState\r?\n\s+Update-DockLabel/);
+  // Resized dock geometry is persisted; top/exit rebuild animations after orientation.
+  assert.match(overlay, /if \(\$script:hasShown\) \{ Save-Position \}/);
+  assert.match(overlay, /Set-BarOrientation \$normalized[\s\S]*?Apply-BarTone \$script:tone/);
+  assert.match(overlay, /Set-BarOrientation ''[\s\S]*?Apply-BarTone \$script:tone/);
+  assert.match(overlay, /Get-PanelLeftForWork -LeftEdge/);
 });
