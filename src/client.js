@@ -10,16 +10,22 @@ window.__ModuleLoader__.load({
     const React = require('react');
     const h = React.createElement;
     const { useCallback, useEffect, useId, useRef, useState } = React;
+    const ReactDOM = (() => {
+      try { return require('react-dom'); } catch { return null; }
+    })();
 
     const NS = 'desktopBallSettings';
     const ROW_KEY = '@dingniuniu/dsh-desktop-ball#dsh-desktop-ball';
-    const FIELDS = ['size', 'opacity', 'showCount', 'edgeSnap', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration'];
+    const FIELDS = ['size', 'opacity', 'showCount', 'edgeSnap', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration', 'waitForInteraction', 'soundEnabled', 'soundWaiting', 'soundError', 'soundCompleted'];
     const DEFAULTS = Object.freeze({
       size: 50, opacity: 0.6, showCount: true, edgeSnap: true, showBubble: true,
       reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true,
       reminderDuration: 10,
+      waitForInteraction: false, soundEnabled: false,
+      soundWaiting: 'soft', soundError: 'alert', soundCompleted: 'ding',
     });
     const AUTO_SAVE_DELAY_MS = 250;
+    const SOUND_PREVIEW_BASE = '/__dsh/desktop-ball/sounds/';
 
     const zh = {
       summary: '调整 DSH 悬浮球外观、贴边竖条、通知徽标、通知浮窗、通知类型与自动收起时长。',
@@ -52,6 +58,24 @@ window.__ModuleLoader__.load({
       duration20: '20 秒',
       duration30: '30 秒',
       durationNever: '不自动收起',
+      sectionAppearance: '外观',
+      sectionReminder: '通知浮窗',
+      sectionSound: '提示音',
+      waitForInteractionLabel: '等我操作后再自动关闭',
+      waitForInteractionHint: '开启后，通知浮窗弹出时不会立刻开始倒计时；检测到系统里有鼠标或键盘活动后才开始倒计时，没有操作就一直保持展开。',
+      soundEnabledLabel: '启用提示音',
+      soundEnabledHint: '出现等待确认、任务出错、任务完成三类通知时播放各自的提示音；关闭后静音。',
+      soundWaitingLabel: '等待确认 / 回答',
+      soundErrorLabel: '任务出错',
+      soundCompletedLabel: '任务完成',
+      soundOptionNone: '静音',
+      soundOptionSoft: '柔和',
+      soundOptionCrisp: '清脆',
+      soundOptionDing: '叮咚',
+      soundOptionAlert: '提醒',
+      preview: '试听',
+      previewNamed: '试听：{name}',
+      previewFailed: '无法播放试听，请检查系统声音输出。',
       saving: '正在保存…',
       pending: '正在自动保存…',
       saved: '已自动保存并生效。',
@@ -94,6 +118,24 @@ window.__ModuleLoader__.load({
       duration20: '20 seconds',
       duration30: '30 seconds',
       durationNever: 'Never auto-collapse',
+      sectionAppearance: 'Appearance',
+      sectionReminder: 'Notification panel',
+      sectionSound: 'Sound',
+      waitForInteractionLabel: 'Wait for me before auto-closing',
+      waitForInteractionHint: 'When on, an automatic notification panel does not start its close countdown until a system mouse or keyboard input is detected; it stays open until then.',
+      soundEnabledLabel: 'Enable notification sounds',
+      soundEnabledHint: 'Play a distinct sound for waiting-for-input, task-error and task-completed notifications; silent when off.',
+      soundWaitingLabel: 'Waiting for confirmation / answer',
+      soundErrorLabel: 'Task error',
+      soundCompletedLabel: 'Task completed',
+      soundOptionNone: 'None',
+      soundOptionSoft: 'Soft',
+      soundOptionCrisp: 'Crisp',
+      soundOptionDing: 'Ding',
+      soundOptionAlert: 'Alert',
+      preview: 'Play',
+      previewNamed: 'Preview: {name}',
+      previewFailed: 'Could not play the preview. Check your audio output.',
       saving: 'Saving…',
       pending: 'Saving automatically…',
       saved: 'Saved automatically and applied.',
@@ -115,6 +157,8 @@ const CSS = [
       '.dsb-brand span{font-size:13px;font-weight:600;letter-spacing:.2px}',
       '.dsb-brand-bar{height:2px;border-radius:1px;background:linear-gradient(90deg,#4BB0FF,#9CCBFF);opacity:.85}',
       '.dsb-rows{border-top:0.5px solid var(--dsw-alias-border-l2)}',
+      '.dsb-section{margin-top:8px}',
+      '.dsb-section-title{margin:0 0 2px;font-size:12px;font-weight:600;letter-spacing:.3px;color:var(--dsw-alias-label-secondary)}',
       '.dsb-row{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding:14px 0;border-bottom:0.5px solid var(--dsw-alias-border-l2)}',
       '.dsb-text{flex:1;min-width:0}',
       '.dsb-label{display:block;margin:0;font-size:13px;font-weight:500;color:var(--dsw-alias-label-primary)}',
@@ -122,8 +166,25 @@ const CSS = [
       '.dsb-control{display:flex;align-items:center;gap:10px;flex:none}',
       '.dsb-range{width:150px;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}',
       '.dsb-range:disabled{opacity:.5;cursor:default}',
-      '.dsb-select{height:30px;min-width:122px;padding:0 8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-primary);color:var(--dsw-alias-label-primary);font-size:12px;cursor:pointer}',
+      '.dsb-select{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;height:30px;min-width:122px;padding:0 8px 0 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-size:12px;line-height:1;cursor:pointer;text-align:left}',
+      '.dsb-select:hover:not(:disabled){border-color:var(--dsw-alias-border-l3)}',
+      '.dsb-select:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}',
       '.dsb-select:disabled{opacity:.45;cursor:default}',
+      '.dsb-chevron{width:12px;height:12px;flex:none;color:var(--dsw-alias-label-tertiary);transition:transform .12s ease}',
+      '.dsb-select[aria-expanded="true"] .dsb-chevron{transform:rotate(180deg)}',
+      '.dsb-menu{position:fixed;z-index:10000;box-sizing:border-box;display:flex;flex-direction:column;gap:1px;padding:4px;border-radius:10px;border:1px solid rgba(128,128,128,.28);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:0 10px 28px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.16)}',
+      '.dsb-option{display:flex;align-items:center;justify-content:space-between;gap:18px;height:32px;padding:0 8px 0 10px;border-radius:6px;font-size:12px;line-height:1;white-space:nowrap;cursor:pointer;color:inherit}',
+      '.dsb-option[data-active="true"]{background:var(--dsb-opt-hover,rgba(128,128,128,.16))}',
+      '.dsb-option[aria-selected="true"]{background:#2563eb;color:#fff;font-weight:500}',
+      '.dsb-check{width:13px;height:13px;flex:none}',
+      '.dsb-option-mark{width:13px;height:13px;flex:none}',
+      '.dsb-preview{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:30px;padding:0 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1;cursor:pointer;flex:none}',
+      '.dsb-preview:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}',
+      '.dsb-preview:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}',
+      '.dsb-preview:disabled{opacity:.4;cursor:default}',
+      '.dsb-preview[data-playing="true"]{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}',
+      '.dsb-preview svg{width:13px;height:13px;flex:none}',
+      '.dsb-preview-error{margin:6px 0 0;font-size:12px;color:var(--dsw-alias-state-error-primary)}',
       '.dsb-value{min-width:62px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary)}',
       '.dsb-switch{position:relative;display:inline-flex;align-items:center;width:34px;height:20px;padding:0;border:0;border-radius:999px;background:var(--dsw-alias-border-l3);cursor:pointer;transition:background .15s ease;flex:none}',
       '.dsb-switch:disabled{opacity:.45;cursor:default}',
@@ -142,6 +203,14 @@ const CSS = [
       '@media (max-width:520px){.dsb-row{flex-direction:column;gap:8px}.dsb-control{width:100%}.dsb-range{width:100%;min-width:140px}}',
     ].join('');
 
+    const SPEAKER_ICON = h('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' },
+      h('path', { d: 'M2 6.2h2.3L7.8 3v10L4.3 9.8H2z', fill: 'currentColor' }),
+      h('path', { d: 'M10.2 5.4a3.8 3.8 0 0 1 0 5.2M12 3.6a6.2 6.2 0 0 1 0 8.8', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, strokeLinecap: 'round' }));
+    const CHEVRON_ICON = h('svg', { className: 'dsb-chevron', viewBox: '0 0 12 12', 'aria-hidden': 'true' },
+      h('path', { d: 'M2.5 4.5 6 8l3.5-3.5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' }));
+    const CHECK_ICON = h('svg', { className: 'dsb-check', viewBox: '0 0 16 16', 'aria-hidden': 'true' },
+      h('path', { d: 'M3.5 8.5l3 3 6-7', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' }));
+
     function clampNumber(value, min, max, fallback) {
       const n = Number(value);
       if (!Number.isFinite(n)) return fallback;
@@ -150,6 +219,7 @@ const CSS = [
 
     function normalizeValues(value) {
       const v = value !== null && typeof value === 'object' ? value : {};
+      const SOUND_IDS = ['none', 'soft', 'crisp', 'ding', 'alert'];
       const duration = Number(v.reminderDuration);
       return {
         size: Math.round(clampNumber(v.size, 48, 96, DEFAULTS.size)),
@@ -162,6 +232,11 @@ const CSS = [
         notifyError: v.notifyError === undefined ? DEFAULTS.notifyError : Boolean(v.notifyError),
         notifyCompleted: v.notifyCompleted === undefined ? DEFAULTS.notifyCompleted : Boolean(v.notifyCompleted),
         reminderDuration: [0, 5, 10, 20, 30].includes(duration) ? duration : DEFAULTS.reminderDuration,
+        waitForInteraction: v.waitForInteraction === undefined ? DEFAULTS.waitForInteraction : Boolean(v.waitForInteraction),
+        soundEnabled: v.soundEnabled === undefined ? DEFAULTS.soundEnabled : Boolean(v.soundEnabled),
+        soundWaiting: SOUND_IDS.includes(v.soundWaiting) ? v.soundWaiting : DEFAULTS.soundWaiting,
+        soundError: SOUND_IDS.includes(v.soundError) ? v.soundError : DEFAULTS.soundError,
+        soundCompleted: SOUND_IDS.includes(v.soundCompleted) ? v.soundCompleted : DEFAULTS.soundCompleted,
       };
     }
 
@@ -201,21 +276,154 @@ const CSS = [
       );
     }
 
-    function SelectRow({ id, label, hint, value, options, disabled, onChange }) {
-      const hintId = id + '-hint';
-      return h('div', { className: 'dsb-row' },
+    function SelectRow({ id, label, hint, value, options, disabled, onChange, after }) {
+      const hintId = hint ? id + '-hint' : undefined;
+      const listId = useId();
+      const triggerRef = useRef(null);
+      const menuRef = useRef(null);
+      const [open, setOpen] = useState(false);
+      const [activeIndex, setActiveIndex] = useState(0);
+      const [menuStyle, setMenuStyle] = useState(null);
+      const selectedIndex = Math.max(0, options.findIndex((option) => String(option.value) === String(value)));
+      const selected = options[selectedIndex] || options[0];
+      const closeMenu = useCallback(() => setOpen(false), []);
+
+      const openMenu = useCallback(() => {
+        if (disabled || !triggerRef.current) return;
+        const rect = triggerRef.current.getBoundingClientRect();
+        const styles = window.getComputedStyle(triggerRef.current);
+        const menuHeight = options.length * 33 + 8;
+        const below = rect.bottom + 6;
+        const above = rect.top - menuHeight - 6;
+        const placeAbove = below + menuHeight > window.innerHeight - 8 && above >= 8;
+        const width = Math.max(rect.width, 150);
+        const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+        const rgba = (styles.color || '').match(/rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+        const isLightText = rgba ? (Number(rgba[1]) * 299 + Number(rgba[2]) * 587 + Number(rgba[3]) * 114) / 1000 > 128 : true;
+        const isTransparent = (value) => !value || value === 'transparent' || /^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/.test(value);
+        const backgroundColor = isTransparent(styles.backgroundColor)
+          ? (isLightText ? '#2c2c2e' : '#ffffff')
+          : styles.backgroundColor;
+        setActiveIndex(selectedIndex);
+        setMenuStyle({
+          left,
+          top: placeAbove ? above : below,
+          minWidth: width,
+          backgroundColor,
+          color: isTransparent(styles.color) ? (isLightText ? '#f9fafb' : '#0f1115') : styles.color,
+          borderColor: isTransparent(styles.borderTopColor) ? 'rgba(128,128,128,.28)' : styles.borderTopColor,
+          '--dsb-opt-hover': isLightText ? 'rgba(255,255,255,.09)' : 'rgba(0,0,0,.055)',
+        });
+        setOpen(true);
+      }, [disabled, options.length, selectedIndex]);
+
+      const choose = useCallback((option) => {
+        setOpen(false);
+        onChange(option.value);
+        if (triggerRef.current) triggerRef.current.focus();
+      }, [onChange]);
+
+      useEffect(() => {
+        if (!open) return undefined;
+        const onPointerDown = (event) => {
+          if (triggerRef.current && triggerRef.current.contains(event.target)) return;
+          if (menuRef.current && menuRef.current.contains(event.target)) return;
+          closeMenu();
+        };
+        const onDismiss = () => closeMenu();
+        window.addEventListener('pointerdown', onPointerDown, true);
+        window.addEventListener('resize', onDismiss);
+        window.addEventListener('scroll', onDismiss, true);
+        window.addEventListener('blur', onDismiss);
+        return () => {
+          window.removeEventListener('pointerdown', onPointerDown, true);
+          window.removeEventListener('resize', onDismiss);
+          window.removeEventListener('scroll', onDismiss, true);
+          window.removeEventListener('blur', onDismiss);
+        };
+      }, [open, closeMenu]);
+
+      useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+
+      const onKeyDown = (event) => {
+        if (disabled) return;
+        const key = event.key;
+        if (!open) {
+          if (key === 'ArrowDown' || key === 'ArrowUp') {
+            event.preventDefault();
+            openMenu();
+          }
+          return;
+        }
+        if (key === 'ArrowDown') {
+          event.preventDefault();
+          setActiveIndex((index) => (index + 1) % options.length);
+        } else if (key === 'ArrowUp') {
+          event.preventDefault();
+          setActiveIndex((index) => (index - 1 + options.length) % options.length);
+        } else if (key === 'Home') {
+          event.preventDefault();
+          setActiveIndex(0);
+        } else if (key === 'End') {
+          event.preventDefault();
+          setActiveIndex(options.length - 1);
+        } else if (key === 'Enter' || key === ' ') {
+          event.preventDefault();
+          choose(options[activeIndex]);
+        } else if (key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          closeMenu();
+        } else if (key === 'Tab') {
+          closeMenu();
+        }
+      };
+
+      const menu = open && menuStyle ? h('div', {
+        ref: menuRef,
+        id: listId,
+        role: 'listbox',
+        className: 'dsb-menu',
+        style: menuStyle,
+        'aria-labelledby': id,
+      }, options.map((option, index) => h('div', {
+        key: String(option.value),
+        id: listId + '-option-' + index,
+        role: 'option',
+        'aria-selected': index === selectedIndex,
+        className: 'dsb-option',
+        'data-active': index === activeIndex ? 'true' : 'false',
+        onMouseEnter: () => setActiveIndex(index),
+        onClick: () => choose(option),
+      }, h('span', null, option.label), index === selectedIndex ? CHECK_ICON : h('span', { className: 'dsb-option-mark', 'aria-hidden': 'true' })))) : null;
+
+      const row = h('div', { className: 'dsb-row' },
         h('div', { className: 'dsb-text' },
           h('label', { className: 'dsb-label', htmlFor: id }, label),
-          h('p', { className: 'dsb-hint', id: hintId }, hint),
+          hint ? h('p', { className: 'dsb-hint', id: hintId }, hint) : null,
         ),
         h('div', { className: 'dsb-control' },
-          h('select', {
-            className: 'dsb-select', id, value: String(value),
-            'aria-describedby': hintId, disabled,
-            onChange: (event) => onChange(Number(event.target.value)),
-          }, options.map((option) => h('option', { key: String(option.value), value: String(option.value) }, option.label))),
+          h('button', {
+            ref: triggerRef,
+            id,
+            type: 'button',
+            className: 'dsb-select',
+            role: 'combobox',
+            'aria-haspopup': 'listbox',
+            'aria-expanded': open,
+            'aria-controls': open ? listId : undefined,
+            'aria-activedescendant': open ? listId + '-option-' + activeIndex : undefined,
+            'aria-describedby': hintId,
+            disabled,
+            onClick: () => { if (open) closeMenu(); else openMenu(); },
+            onKeyDown,
+          }, h('span', { className: 'dsb-select-value' }, selected ? selected.label : ''), CHEVRON_ICON),
+          after || null,
         ),
       );
+      if (!menu) return row;
+      return h(React.Fragment, null, row,
+        ReactDOM && typeof ReactDOM.createPortal === 'function' ? ReactDOM.createPortal(menu, document.body) : menu);
     }
 
     function Note({ text }) {
@@ -238,6 +446,9 @@ const CSS = [
       const [message, setMessage] = useState(null);
       const [retry, setRetry] = useState(0);
       const lastAttemptRef = useRef(null);
+      const previewAudioRef = useRef(null);
+      const [previewingKind, setPreviewingKind] = useState('');
+      const [previewFailed, setPreviewFailed] = useState(false);
       const baseId = useId();
 
       // A new Host revision (our save or another client's edit) replaces the draft.
@@ -262,6 +473,47 @@ const CSS = [
         setDraft({ ...DEFAULTS });
         setRetry((value) => value + 1);
       }, [writable, saving]);
+
+      useEffect(() => () => {
+        const audio = previewAudioRef.current;
+        previewAudioRef.current = null;
+        if (audio) { try { audio.pause(); } catch { /* already stopped */ } }
+      }, []);
+
+      const playPreview = useCallback((kind, sound) => {
+        if (!sound || sound === 'none') return;
+        setPreviewFailed(false);
+        const previous = previewAudioRef.current;
+        if (previous) { try { previous.pause(); } catch { /* already stopped */ } previewAudioRef.current = null; }
+        let audio;
+        try {
+          audio = new Audio(SOUND_PREVIEW_BASE + encodeURIComponent(sound) + '.wav');
+        } catch {
+          setPreviewFailed(true);
+          return;
+        }
+        previewAudioRef.current = audio;
+        const release = () => {
+          if (previewAudioRef.current !== audio) return;
+          previewAudioRef.current = null;
+          setPreviewingKind('');
+        };
+        audio.onended = release;
+        audio.onerror = () => {
+          if (previewAudioRef.current !== audio) return;
+          release();
+          setPreviewFailed(true);
+        };
+        setPreviewingKind(kind);
+        const started = audio.play();
+        if (started && typeof started.catch === 'function') {
+          started.catch(() => {
+            if (previewAudioRef.current !== audio) return;
+            release();
+            setPreviewFailed(true);
+          });
+        }
+      }, []);
 
       // Slider drags and quick successive toggles are coalesced into one
       // revision-fenced mutation. Failed writes wait for another edit or the
@@ -298,10 +550,35 @@ const CSS = [
       const edgeId = baseId + '-edge';
       const bubbleId = baseId + '-bubble';
       const reminderId = baseId + '-reminder';
+      const waitId = baseId + '-wait-interaction';
       const waitingId = baseId + '-waiting';
       const errorId = baseId + '-error';
       const completedId = baseId + '-completed';
       const durationId = baseId + '-duration';
+      const soundId = baseId + '-sound';
+      const soundWaitingId = baseId + '-sound-waiting';
+      const soundErrorId = baseId + '-sound-error';
+      const soundCompletedId = baseId + '-sound-completed';
+      const soundOptions = [
+        { value: 'none', label: t('soundOptionNone') },
+        { value: 'soft', label: t('soundOptionSoft') },
+        { value: 'crisp', label: t('soundOptionCrisp') },
+        { value: 'ding', label: t('soundOptionDing') },
+        { value: 'alert', label: t('soundOptionAlert') },
+      ];
+      const previewButton = (kind, sound) => {
+        const picked = soundOptions.find((option) => option.value === sound);
+        const name = picked ? picked.label : sound;
+        return h('button', {
+          type: 'button',
+          className: 'dsb-preview',
+          title: t('previewNamed', { name }),
+          'aria-label': t('previewNamed', { name }),
+          'data-playing': previewingKind === kind ? 'true' : 'false',
+          disabled: disabled || sound === 'none',
+          onClick: () => playPreview(kind, sound),
+        }, SPEAKER_ICON, h('span', { 'aria-hidden': 'true' }, t('preview')));
+      };
       const durationOptions = [
         { value: 5, label: t('duration5') },
         { value: 10, label: t('duration10') },
@@ -324,94 +601,156 @@ const CSS = [
           h('span', null, t('brandTitle'))),
         h('div', { className: 'dsb-brand-bar', 'aria-hidden': 'true' }),
         h('p', { className: 'dsb-intro' }, t('intro')),
-        h('div', { className: 'dsb-rows' },
-          h(SliderRow, {
-            id: sizeId,
-            label: t('sizeLabel'),
-            hint: t('sizeHint'),
-            value: current.size,
-            min: 48, max: 96, step: 1,
-            display: t('sizeValue', { value: current.size }),
-            disabled,
-            onChange: (value) => edit('size', clampNumber(value, 48, 96, current.size)),
-          }),
-          h(SliderRow, {
-            id: opacityId,
-            label: t('opacityLabel'),
-            hint: t('opacityHint'),
-            value: Math.round(current.opacity * 100),
-            min: 30, max: 100, step: 5,
-            display: t('opacityValue', { value: Math.round(current.opacity * 100) }),
-            disabled,
-            onChange: (value) => edit('opacity', clampNumber(value, 30, 100, 100) / 100),
-          }),
-          h(ToggleRow, {
-            id: countId,
-            label: t('countLabel'),
-            hint: t('countHint'),
-            checked: current.showCount,
-            disabled,
-            onChange: (value) => edit('showCount', value),
-          }),
-          h(ToggleRow, {
-            id: edgeId,
-            label: t('edgeSnapLabel'),
-            hint: t('edgeSnapHint'),
-            checked: current.edgeSnap,
-            disabled,
-            onChange: (value) => edit('edgeSnap', value),
-          }),
-          h(ToggleRow, {
-            id: bubbleId,
-            label: t('bubbleLabel'),
-            hint: t('bubbleHint'),
-            checked: current.showBubble,
-            disabled,
-            onChange: (value) => edit('showBubble', value),
-          }),
-          h(ToggleRow, {
-            id: reminderId,
-            label: t('reminderLabel'),
-            hint: t('reminderHint'),
-            checked: current.reminderEnabled,
-            disabled,
-            onChange: (value) => edit('reminderEnabled', value),
-          }),
-          current.reminderEnabled ? h(React.Fragment, null,
-            h(ToggleRow, {
-              id: waitingId,
-              label: t('waitingLabel'),
-              hint: t('waitingHint'),
-              checked: current.notifyWaiting,
+        h('div', { className: 'dsb-section' },
+          h('h2', { className: 'dsb-section-title' }, t('sectionAppearance')),
+          h('div', { className: 'dsb-rows' },
+            h(SliderRow, {
+              id: sizeId,
+              label: t('sizeLabel'),
+              hint: t('sizeHint'),
+              value: current.size,
+              min: 48, max: 96, step: 1,
+              display: t('sizeValue', { value: current.size }),
               disabled,
-              onChange: (value) => edit('notifyWaiting', value),
+              onChange: (value) => edit('size', clampNumber(value, 48, 96, current.size)),
+            }),
+            h(SliderRow, {
+              id: opacityId,
+              label: t('opacityLabel'),
+              hint: t('opacityHint'),
+              value: Math.round(current.opacity * 100),
+              min: 30, max: 100, step: 5,
+              display: t('opacityValue', { value: Math.round(current.opacity * 100) }),
+              disabled,
+              onChange: (value) => edit('opacity', clampNumber(value, 30, 100, 100) / 100),
             }),
             h(ToggleRow, {
-              id: errorId,
-              label: t('errorLabel'),
-              hint: t('errorHint'),
-              checked: current.notifyError,
+              id: countId,
+              label: t('countLabel'),
+              hint: t('countHint'),
+              checked: current.showCount,
               disabled,
-              onChange: (value) => edit('notifyError', value),
+              onChange: (value) => edit('showCount', value),
             }),
             h(ToggleRow, {
-              id: completedId,
-              label: t('completedLabel'),
-              hint: t('completedHint'),
-              checked: current.notifyCompleted,
+              id: edgeId,
+              label: t('edgeSnapLabel'),
+              hint: t('edgeSnapHint'),
+              checked: current.edgeSnap,
               disabled,
-              onChange: (value) => edit('notifyCompleted', value),
+              onChange: (value) => edit('edgeSnap', value),
             }),
-            h(SelectRow, {
-              id: durationId,
-              label: t('durationLabel'),
-              hint: t('durationHint'),
-              value: current.reminderDuration,
-              options: durationOptions,
+            h(ToggleRow, {
+              id: bubbleId,
+              label: t('bubbleLabel'),
+              hint: t('bubbleHint'),
+              checked: current.showBubble,
               disabled,
-              onChange: (value) => edit('reminderDuration', value),
+              onChange: (value) => edit('showBubble', value),
             }),
-          ) : null,
+          ),
+        ),
+        h('div', { className: 'dsb-section' },
+          h('h2', { className: 'dsb-section-title' }, t('sectionReminder')),
+          h('div', { className: 'dsb-rows' },
+            h(ToggleRow, {
+              id: reminderId,
+              label: t('reminderLabel'),
+              hint: t('reminderHint'),
+              checked: current.reminderEnabled,
+              disabled,
+              onChange: (value) => edit('reminderEnabled', value),
+            }),
+            current.reminderEnabled ? h(React.Fragment, null,
+              h(ToggleRow, {
+                id: waitId,
+                label: t('waitForInteractionLabel'),
+                hint: t('waitForInteractionHint'),
+                checked: current.waitForInteraction,
+                disabled,
+                onChange: (value) => edit('waitForInteraction', value),
+              }),
+              h(ToggleRow, {
+                id: waitingId,
+                label: t('waitingLabel'),
+                hint: t('waitingHint'),
+                checked: current.notifyWaiting,
+                disabled,
+                onChange: (value) => edit('notifyWaiting', value),
+              }),
+              h(ToggleRow, {
+                id: errorId,
+                label: t('errorLabel'),
+                hint: t('errorHint'),
+                checked: current.notifyError,
+                disabled,
+                onChange: (value) => edit('notifyError', value),
+              }),
+              h(ToggleRow, {
+                id: completedId,
+                label: t('completedLabel'),
+                hint: t('completedHint'),
+                checked: current.notifyCompleted,
+                disabled,
+                onChange: (value) => edit('notifyCompleted', value),
+              }),
+              h(SelectRow, {
+                id: durationId,
+                label: t('durationLabel'),
+                hint: t('durationHint'),
+                value: current.reminderDuration,
+                options: durationOptions,
+                disabled,
+                onChange: (value) => edit('reminderDuration', value),
+              }),
+            ) : null,
+          ),
+        ),
+        h('div', { className: 'dsb-section' },
+          h('h2', { className: 'dsb-section-title' }, t('sectionSound')),
+          h('div', { className: 'dsb-rows' },
+            h(ToggleRow, {
+              id: soundId,
+              label: t('soundEnabledLabel'),
+              hint: t('soundEnabledHint'),
+              checked: current.soundEnabled,
+              disabled,
+              onChange: (value) => edit('soundEnabled', value),
+            }),
+            current.soundEnabled ? h(React.Fragment, null,
+              h(SelectRow, {
+                id: soundWaitingId,
+                label: t('soundWaitingLabel'),
+                hint: null,
+                value: current.soundWaiting,
+                options: soundOptions,
+                disabled,
+                onChange: (value) => edit('soundWaiting', value),
+                after: previewButton('waiting', current.soundWaiting),
+              }),
+              h(SelectRow, {
+                id: soundErrorId,
+                label: t('soundErrorLabel'),
+                hint: null,
+                value: current.soundError,
+                options: soundOptions,
+                disabled,
+                onChange: (value) => edit('soundError', value),
+                after: previewButton('error', current.soundError),
+              }),
+              h(SelectRow, {
+                id: soundCompletedId,
+                label: t('soundCompletedLabel'),
+                hint: null,
+                value: current.soundCompleted,
+                options: soundOptions,
+                disabled,
+                onChange: (value) => edit('soundCompleted', value),
+                after: previewButton('completed', current.soundCompleted),
+              }),
+            ) : null,
+          ),
+          previewFailed ? h('p', { className: 'dsb-preview-error', role: 'status' }, t('previewFailed')) : null,
         ),
         h('div', { className: 'dsb-footer' },
           h('button', {

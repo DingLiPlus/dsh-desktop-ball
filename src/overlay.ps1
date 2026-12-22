@@ -55,6 +55,14 @@ public static class DshBallNative {
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hWnd, uint command);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLength(IntPtr hWnd);
+    [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+    public static uint LastInputTick() {
+        LASTINPUTINFO info = new LASTINPUTINFO();
+        info.cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf(info);
+        GetLastInputInfo(ref info);
+        return info.dwTime;
+    }
     public static IntPtr FindMainWindow(uint pid) {
         if (pid == 0) return IntPtr.Zero;
         IntPtr best = IntPtr.Zero;
@@ -280,6 +288,14 @@ $script:firstSnapshot = $true
 $script:autoRemainingMs = -1.0
 $script:autoLastTick = [DateTime]::MinValue
 $script:panelInteractiveAt = [DateTime]::MinValue
+$script:waitForInteraction = $false
+$script:autoWaitingForInteraction = $false
+$script:interactionBaseline = 0
+$script:soundEnabled = $false
+$script:soundWaiting = 'soft'
+$script:soundError = 'alert'
+$script:soundCompleted = 'ding'
+$script:soundPlayers = [System.Collections.ArrayList]::new()
 $script:clearingNotifications = $false
 $script:pressActive = $false
 $script:didDrag = $false
@@ -1166,6 +1182,11 @@ function Apply-Config {
         $dur = [int]$script:pendingConfig.reminderDuration
         if (@(0, 5, 10, 20, 30) -contains $dur) { $script:reminderDuration = $dur }
     }
+    if ($null -ne $script:pendingConfig.waitForInteraction) { $script:waitForInteraction = [bool]$script:pendingConfig.waitForInteraction }
+    if ($null -ne $script:pendingConfig.soundEnabled) { $script:soundEnabled = [bool]$script:pendingConfig.soundEnabled }
+    if ($null -ne $script:pendingConfig.soundWaiting) { $script:soundWaiting = [string]$script:pendingConfig.soundWaiting }
+    if ($null -ne $script:pendingConfig.soundError) { $script:soundError = [string]$script:pendingConfig.soundError }
+    if ($null -ne $script:pendingConfig.soundCompleted) { $script:soundCompleted = [string]$script:pendingConfig.soundCompleted }
     if (Test-Number $script:pendingConfig.dshPid) {
         $pidValue = [int]$script:pendingConfig.dshPid
         if ($pidValue -gt 0) { $script:dshPid = $pidValue }
@@ -1307,7 +1328,7 @@ function Apply-Config {
     }
 }
 
-$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount = $true; showBubble = $true; edgeSnap = $true; reminderEnabled = $true; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; dshPid = 0 }
+$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount = $true; showBubble = $true; edgeSnap = $true; reminderEnabled = $true; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; waitForInteraction = $false; soundEnabled = $false; soundWaiting = 'soft'; soundError = 'alert'; soundCompleted = 'ding'; dshPid = 0 }
 
 # ---------------------------------------------------------------- tones and animations
 $script:tones = @{
@@ -2203,7 +2224,9 @@ function Update-PanelFooter {
     } elseif ($script:panelMode -eq 'preview') {
         if ($script:overflowTotal -gt 0) { $text = [string]($script:ui.footerMorePreview -f $script:overflowTotal) } else { $text = [string]$script:ui.footerPreview }
     } elseif ($script:panelMode -eq 'auto') {
-        if ($script:autoRemainingMs -ge 0.0) {
+        if ($script:autoWaitingForInteraction) {
+            $text = [string]$script:ui.footerWaitInteraction
+        } elseif ($script:autoRemainingMs -ge 0.0) {
             $seconds = [int][Math]::Max(0.0, [Math]::Ceiling($script:autoRemainingMs / 1000.0))
             if (Test-AutoPaused) { $text = [string]($script:ui.footerAutoPaused -f $seconds) }
             else { $text = [string]($script:ui.footerCountdown -f $seconds) }
@@ -2470,6 +2493,22 @@ function Apply-PanelExStyle {
     } catch { Write-Log 'panel exstyle update failed' }
 }
 
+function Start-AutoCountdown([bool]$force) {
+    if ([double]$script:reminderDuration -le 0) {
+        $script:autoRemainingMs = -1.0
+        $script:autoWaitingForInteraction = $false
+    } elseif ($script:waitForInteraction -and -not $force) {
+        $script:autoRemainingMs = -1.0
+        $script:autoWaitingForInteraction = $true
+        $script:interactionBaseline = [DshBallNative]::LastInputTick()
+    } else {
+        $script:autoRemainingMs = [double]$script:reminderDuration * 1000.0
+        $script:autoWaitingForInteraction = $false
+    }
+    $script:autoLastTick = [DateTime]::UtcNow
+    $script:panelInteractiveAt = [DateTime]::UtcNow
+}
+
 function Show-Panel([string]$mode) {
     if ($script:sessionLocked -or $null -eq $script:snapshot) { return }
     if ($mode -eq 'preview' -and -not $script:showBubble) { return }
@@ -2505,9 +2544,7 @@ function Show-Panel([string]$mode) {
         try { [void]$script:panelWindow.Activate() } catch { }
     }
     if ($mode -eq 'auto') {
-        if ($script:reminderDuration -gt 0) { $script:autoRemainingMs = [double]$script:reminderDuration * 1000.0 } else { $script:autoRemainingMs = -1.0 }
-        $script:autoLastTick = [DateTime]::UtcNow
-        $script:panelInteractiveAt = [DateTime]::UtcNow
+        Start-AutoCountdown -force:$false
         Update-PanelFooter
     }
     Update-PanelAppearance
@@ -2535,14 +2572,13 @@ function Set-PanelMode([string]$mode) {
     Apply-PanelExStyle
     if ($mode -eq 'pinned') {
         $script:autoRemainingMs = -1.0
+        $script:autoWaitingForInteraction = $false
         try {
             $script:panelWindow.Activate()
         } catch { Write-Log 'panel activate failed' }
         Write-Log "panel mode $old -> pinned"
     } elseif ($mode -eq 'auto') {
-        if ($script:reminderDuration -gt 0) { $script:autoRemainingMs = [double]$script:reminderDuration * 1000.0 } else { $script:autoRemainingMs = -1.0 }
-        $script:autoLastTick = [DateTime]::UtcNow
-        $script:panelInteractiveAt = [DateTime]::UtcNow
+        Start-AutoCountdown -force:$false
         Write-Log "panel mode $old -> auto"
     }
     Update-PanelAppearance
@@ -2556,6 +2592,7 @@ function Hide-Panel {
     $script:panelMode = ''
     $script:panelHover = $false
     $script:autoRemainingMs = -1.0
+    $script:autoWaitingForInteraction = $false
     $script:pinnedFromMode = ''
     $script:pinnedAutoRemainingMs = -1.0
     $script:clearingNotifications = $false
@@ -2581,6 +2618,25 @@ function Get-CurrentReminderKeys($rows) {
         if (-not [string]::IsNullOrEmpty($k)) { $keys[$k] = $true }
     }
     return $keys
+}
+
+function Invoke-NotifySound([string]$type) {
+    if (-not $script:soundEnabled) { return }
+    $choice = switch ($type) {
+        'waiting' { $script:soundWaiting }
+        'error' { $script:soundError }
+        'completed' { $script:soundCompleted }
+        default { 'none' }
+    }
+    if ([string]::IsNullOrEmpty($choice) -or $choice -eq 'none') { return }
+    $file = Join-Path $AssetDir ('sounds\' + [string]$choice + '.wav')
+    if (-not (Test-Path -LiteralPath $file)) { Write-Log "sound file missing: $choice"; return }
+    try {
+        $player = New-Object System.Media.SoundPlayer($file)
+        [void]$script:soundPlayers.Add($player)
+        $player.Play()
+        Write-Log "notify sound $type=$choice"
+    } catch { Write-Log "sound play failed: $($_.Exception.Message)" }
 }
 
 function Update-HotState {
@@ -2626,6 +2682,15 @@ function Update-PointerAndTimers {
                 } else { $script:previewLeaveSince = [DateTime]::MinValue }
             }
             if ($script:panelOpen -and $script:panelMode -eq 'auto') {
+                if ($script:autoWaitingForInteraction) {
+                    if ([DshBallNative]::LastInputTick() -ne $script:interactionBaseline) {
+                        $script:autoWaitingForInteraction = $false
+                        $script:autoRemainingMs = [double]$script:reminderDuration * 1000.0
+                        $script:autoLastTick = $now
+                        $script:panelInteractiveAt = $now
+                        Write-Log 'interaction detected, auto countdown started'
+                    }
+                }
                 if ($script:autoRemainingMs -ge 0.0) {
                     $paused = Test-AutoPaused
                     if ($paused -or $script:autoLastTick -eq [DateTime]::MinValue) { $script:autoLastTick = $now }
@@ -2878,14 +2943,29 @@ function Handle-Line([string]$line) {
             $rows = @()
             if ($null -ne $msg.rows) { $rows = @($msg.rows | Where-Object { $null -ne $_ }) }
             $script:currentRows = $rows
+            $prevSeen = $script:seenReminders
             $currentKeys = Get-CurrentReminderKeys $rows
             $newKeys = 0
+            $newReminderTypes = @{}
             foreach ($k in $currentKeys.Keys) {
-                if (-not $script:seenReminders.ContainsKey($k)) { $newKeys++ }
+                if (-not $prevSeen.ContainsKey($k)) { $newKeys++ }
+            }
+            foreach ($r in @($rows)) {
+                if ($null -eq $r -or $null -eq $r.reminder) { continue }
+                $rk = Get-ReminderKey $r
+                if ([string]::IsNullOrEmpty($rk)) { continue }
+                if ($prevSeen.ContainsKey($rk)) { continue }
+                $ty = [string]$r.reminder
+                if ($ty -eq 'waiting' -or $ty -eq 'error' -or $ty -eq 'completed') { $newReminderTypes[$ty] = $true }
             }
             $baseline = $script:firstSnapshot
             $script:seenReminders = $currentKeys
             $script:firstSnapshot = $false
+            if (-not $baseline -and $script:soundEnabled -and -not $script:notificationsPaused -and -not $script:sessionLocked) {
+                foreach ($ty in @('waiting', 'error', 'completed')) {
+                    if ($newReminderTypes.ContainsKey($ty)) { Invoke-NotifySound $ty }
+                }
+            }
             if ($script:panelOpen) {
                 $sig = Get-RowsSignature $rows
                 if ($sig -ne $oldSig) { Update-PanelContent } else { Update-PanelHeader }
@@ -2898,12 +2978,17 @@ if ($script:reminderEnabled -and -not $script:notificationsPaused -and -not $scr
 if (-not $script:panelOpen) {
 Show-Panel 'auto'
 } elseif ($script:panelMode -eq 'auto') {
+if ($script:autoWaitingForInteraction) {
+Update-PanelFooter
+Write-Log 'auto panel waiting for interaction (new reminder)'
+} else {
 $ms = if ([double]$script:reminderDuration -gt 0) { [double]$script:reminderDuration * 1000.0 } else { -1.0 }
 $script:autoRemainingMs = $ms
 $script:autoLastTick = [DateTime]::UtcNow
 $script:panelInteractiveAt = [DateTime]::UtcNow
 Update-PanelFooter
 Write-Log 'auto panel countdown refreshed for new reminder'
+}
 } elseif ($script:panelMode -eq 'pinned' -and $script:pinnedFromMode -eq 'auto') {
 $script:pinnedAutoRemainingMs = if ([double]$script:reminderDuration -gt 0) { [double]$script:reminderDuration * 1000.0 } else { -1.0 }
 Write-Log 'pinned auto countdown refreshed for new reminder'

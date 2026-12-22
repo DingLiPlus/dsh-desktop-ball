@@ -45,6 +45,7 @@
   "footerPinned": "点击会话打开 · 点蓝色图钉取消固定",
   "footerMorePinned": "共 {0} 项 · 滚轮查看 · 点蓝色图钉取消固定",
   "footerAutoNever": "点击会话打开 · 不会自动收起",
+  "footerWaitInteraction": "等待你的操作后开始倒计时 · 点击会话打开",
   "footerCountdown": "将在 {0} 秒后收起 · 移入可暂停计时",
   "footerAutoPaused": "计时已暂停 · 剩余 {0} 秒 · 点击会话打开",
   "footerActivating": "正在打开会话…",

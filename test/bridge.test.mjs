@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
-import { ACK_PATH, COMMAND_PATH, installBridge } from '../src/bridge.js';
+import { ACK_PATH, COMMAND_PATH, SOUND_IDS, SOUND_PATH_PREFIX, installBridge } from '../src/bridge.js';
 
 class MockResponse extends EventEmitter {
   constructor() {
@@ -26,13 +26,18 @@ class MockResponse extends EventEmitter {
   }
 
   end(body = '') {
-    this.body += body;
+    if (Buffer.isBuffer(body)) {
+      const head = Buffer.isBuffer(this.body) ? this.body : Buffer.from(this.body);
+      this.body = Buffer.concat([head, body]);
+    } else {
+      this.body += body;
+    }
     this.writableEnded = true;
     this.emit('finish');
   }
 
   json() {
-    return JSON.parse(this.body);
+    return JSON.parse(String(this.body));
   }
 }
 
@@ -74,20 +79,41 @@ function ack(route, payload, method = 'POST') {
   return Promise.resolve(route.handler(req, res)).then(() => res);
 }
 
-test('bridge registers two exact authenticated routes and removes both', () => {
+test('bridge registers exact authenticated command, ack and sound routes and removes all', () => {
   const { bridge, routes, removed } = setup();
-  assert.equal(routes.size, 2);
-  for (const path of [COMMAND_PATH, ACK_PATH]) {
+  const soundPaths = SOUND_IDS.map((id) => SOUND_PATH_PREFIX + id + '.wav');
+  const allPaths = [COMMAND_PATH, ACK_PATH, ...soundPaths];
+  assert.equal(routes.size, allPaths.length);
+  for (const path of allPaths) {
     const route = routes.get(path);
     assert.equal(route.kind, 'exact');
     assert.equal(route.auth, 'required');
     assert.equal(route.path, path);
   }
   bridge.dispose();
-  assert.deepEqual(removed.sort(), [ACK_PATH, COMMAND_PATH].sort());
+  assert.deepEqual(removed.sort(), [...allPaths].sort());
   assert.equal(routes.size, 0);
   bridge.dispose();
-  assert.equal(removed.length, 2);
+  assert.equal(removed.length, allPaths.length);
+});
+
+test('sound preview routes serve bundled WAV bytes only to authenticated GET requests', () => {
+  const { bridge, routes } = setup();
+  for (const id of SOUND_IDS) {
+    const path = SOUND_PATH_PREFIX + id + '.wav';
+    const res = get(routes.get(path));
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['content-type'], 'audio/wav');
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+    assert.equal(Number(res.headers['content-length']), res.body.length);
+    assert.equal(res.body.subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.equal(res.body.subarray(8, 12).toString('ascii'), 'WAVE');
+  }
+  const rejected = get(routes.get(SOUND_PATH_PREFIX + 'soft.wav'), 'POST');
+  assert.equal(rejected.status, 405);
+  assert.equal(rejected.headers.allow, 'GET');
+  bridge.dispose();
+  assert.equal(routes.size, 0);
 });
 
 test('a held poll wakes with the queued command and never leaks private fields in headers', async () => {

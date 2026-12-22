@@ -2,11 +2,15 @@
 // It rides the already-running DSH web server: no new listener or port.
 // Both routes require a live authenticated DSH Peer (webServer auth default).
 // Payloads stay in memory; nothing here writes logs, storage or files.
+import { readFileSync } from 'node:fs';
 
 export const COMMAND_PATH = '/__dsh/desktop-ball/commands';
 export const ACK_PATH = '/__dsh/desktop-ball/ack';
+export const SOUND_PATH_PREFIX = '/__dsh/desktop-ball/sounds/';
+export const SOUND_IDS = Object.freeze(['soft', 'crisp', 'ding', 'alert']);
 const MAX_BODY_BYTES = 4096;
 const POLL_HOLD_MS = 15_000;
+const SOUND_DIR = new URL('../assets/sounds/', import.meta.url);
 
 const NO_STORE = Object.freeze({
   'Cache-Control': 'no-store, max-age=0',
@@ -156,6 +160,40 @@ export function installBridge({ webServer, onAck, onError = () => {} }) {
     auth: 'required',
     handler: ackHandler,
   });
+  const soundCache = new Map();
+  const disposeSounds = SOUND_IDS.map((id) => {
+    const soundHandler = (req, res) => {
+      if (disposed) { sendEmpty(res, 404); return; }
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET');
+        sendJson(res, 405, { error: 'method-not-allowed' });
+        return;
+      }
+      try {
+        let body = soundCache.get(id);
+        if (!body) {
+          body = readFileSync(new URL(`${id}.wav`, SOUND_DIR));
+          soundCache.set(id, body);
+        }
+        if (res.destroyed || res.writableEnded) return;
+        res.writeHead(200, {
+          ...NO_STORE,
+          'Content-Type': 'audio/wav',
+          'Content-Length': body.length,
+        });
+        res.end(body);
+      } catch (error) {
+        try { onError(error instanceof Error ? error.message : String(error)); } catch { /* stay quiet */ }
+        sendJson(res, 404, { error: 'sound-not-found' });
+      }
+    };
+    return webServer.register({
+      kind: 'exact',
+      path: SOUND_PATH_PREFIX + id + '.wav',
+      auth: 'required',
+      handler: soundHandler,
+    });
+  });
 
   function dispose() {
     if (disposed) return;
@@ -165,6 +203,10 @@ export function installBridge({ webServer, onAck, onError = () => {} }) {
     waiters.clear();
     try { disposeCommand(); } catch { /* already disposed */ }
     try { disposeAck(); } catch { /* already disposed */ }
+    for (const dispose of disposeSounds) {
+      try { dispose(); } catch { /* already disposed */ }
+    }
+    soundCache.clear();
   }
 
   return { enqueueCommand, dispose };

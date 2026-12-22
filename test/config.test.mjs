@@ -33,8 +33,21 @@ test('new config preserves existing normalization, clamping and notification cho
     size: 96, opacity: 0.3, showCount: false, showBubble: false, edgeSnap: false,
     reminderEnabled: false, notifyWaiting: false, notifyError: false,
     notifyCompleted: true, reminderDuration: 20,
+    waitForInteraction: false, soundEnabled: false,
+    soundWaiting: 'soft', soundError: 'alert', soundCompleted: 'ding',
   });
   assert.equal(stack({ reminderDuration: 17 }).reminderDuration, 10);
+});
+
+test('interaction wait and sound config default off and accept only known sound ids', () => {
+  assert.equal(stack({}).waitForInteraction, false);
+  assert.equal(stack({}).soundEnabled, false);
+  assert.equal(stack({ soundWaiting: 'ding' }).soundWaiting, 'ding');
+  assert.equal(stack({ soundWaiting: 'bogus' }).soundWaiting, 'soft');
+  assert.equal(stack({ soundError: 'crisp' }).soundError, 'crisp');
+  assert.equal(stack({ soundError: 'nope' }).soundError, 'alert');
+  assert.equal(stack({ soundCompleted: ref(() => 'none') }).soundCompleted, 'none');
+  assert.equal(stack({ waitForInteraction: ref(() => true) }).waitForInteraction, true);
 });
 
 test('settings page normalization keeps edgeSnap, including an explicit false', () => {
@@ -60,6 +73,74 @@ test('Config schema validates and exposes a volatile edgeSnap field with an expl
   assert.equal(result.value.edgeSnap.get(), false);
   assert.equal(result.value.edgeSnap[Symbol.for('cosmokit.volatile.write')] instanceof Function, true);
   assert.equal(Config['~standard'].validate({}).value.edgeSnap.get(), true);
+});
+
+test('Config schema exposes the wait-for-interaction and sound fields as volatile', () => {
+  assert.equal(Config.dict.waitForInteraction.type, 'boolean');
+  assert.equal(Config.dict.waitForInteraction.meta.default, false);
+  assert.equal(Config.dict.soundEnabled.type, 'boolean');
+  assert.equal(Config.dict.soundEnabled.meta.default, false);
+  assert.equal(Config.dict.soundWaiting.type, 'string');
+  assert.equal(Config.dict.soundWaiting.meta.default, 'soft');
+  assert.equal(Config.dict.soundError.meta.default, 'alert');
+  assert.equal(Config.dict.soundCompleted.meta.default, 'ding');
+  const result = Config['~standard'].validate({ waitForInteraction: true, soundWaiting: 'ding' });
+  assert.equal(result.value.waitForInteraction.get(), true);
+  assert.equal(result.value.soundWaiting.get(), 'ding');
+});
+
+test('settings page includes the interaction wait, sound sections and both locales', () => {
+  const client = readFileSync(resolve(root, 'src/client.js'), 'utf8');
+  assert.match(client, /waitForInteractionLabel: '等我操作后再自动关闭'/);
+  assert.match(client, /waitForInteractionLabel: 'Wait for me before auto-closing'/);
+  assert.match(client, /soundEnabledLabel: '启用提示音'/);
+  assert.match(client, /soundEnabledLabel: 'Enable notification sounds'/);
+  assert.match(client, /sectionAppearance: '外观'/);
+  assert.match(client, /sectionSound: 'Sound'/);
+  assert.match(client, /edit\('waitForInteraction', value\)/);
+  assert.match(client, /edit\('soundWaiting', value\)/);
+  assert.match(client, /\.dsb-menu\{/);
+  assert.match(client, /\.dsb-option\[aria-selected="true"\]\{background:#2563eb;color:#fff;font-weight:500\}/);
+  assert.match(client, /background:var\(--dsw-alias-bg-layer-2\)/);
+  assert.doesNotMatch(client, /--dsw-alias-bg-primary/);
+  assert.match(client, /isTransparent\(styles\.backgroundColor\)/);
+  assert.match(client, /isLightText \? '#2c2c2e' : '#ffffff'/);
+  assert.match(client, /role: 'combobox'/);
+  assert.match(client, /role: 'listbox'/);
+  assert.match(client, /aria-activedescendant/);
+  assert.doesNotMatch(client, /h\('select',/);
+  assert.match(client, /onChange\(option\.value\)/);
+  assert.match(client, /new Audio\(SOUND_PREVIEW_BASE/);
+  assert.match(client, /\/__dsh\/desktop-ball\/sounds\//);
+  assert.match(client, /previewNamed/);
+  assert.match(client, /data-playing/);
+  const overlay = readFileSync(resolve(root, 'src/overlay.ps1'), 'utf8');
+  assert.match(overlay, /LastInputTick/);
+  assert.match(overlay, /footerWaitInteraction/);
+  assert.match(overlay, /function Invoke-NotifySound/);
+  assert.match(overlay, /sounds\\'/);
+});
+
+test('bundled sounds start and end at digital silence with a smooth release tail', () => {
+  for (const id of ['soft', 'crisp', 'ding', 'alert']) {
+    const buffer = readFileSync(resolve(root, 'assets/sounds', id + '.wav'));
+    assert.equal(buffer.subarray(0, 4).toString('ascii'), 'RIFF');
+    assert.equal(buffer.subarray(8, 12).toString('ascii'), 'WAVE');
+    const samples = buffer.readUInt32LE(40) / 2;
+    assert.ok(samples > 4000, id + ' should have a real release tail');
+    const sample = (index) => buffer.readInt16LE(44 + index * 2);
+    assert.equal(sample(0), 0);
+    assert.equal(sample(samples - 1), 0);
+    let tailPeak = 0;
+    let peak = 0;
+    for (let i = 0; i < samples; i += 1) {
+      const abs = Math.abs(sample(i));
+      if (abs > peak) peak = abs;
+      if (i >= samples - 64 && abs > tailPeak) tailPeak = abs;
+    }
+    assert.ok(peak > 3000, id + ' should be audible');
+    assert.ok(tailPeak < 120, id + ' should taper to silence instead of ending abruptly');
+  }
 });
 
 test('settings page includes the edge switch and both locales, while overlay stays ASCII-only', () => {

@@ -56,6 +56,11 @@ export function normalizeConfig(raw) {
     const v = readConfigValue(value);
     return v === undefined || v === null ? fallback : Boolean(v);
   };
+  const SOUND_IDS = ['none', 'soft', 'crisp', 'ding', 'alert'];
+  const sound = (value, fallback) => {
+    const v = readConfigValue(value);
+    return SOUND_IDS.includes(v) ? v : fallback;
+  };
   const rawDuration = Number(readConfigValue(cfg.reminderDuration));
   const reminderDuration = [0, 5, 10, 20, 30].includes(rawDuration) ? rawDuration : 10;
   return {
@@ -69,6 +74,11 @@ export function normalizeConfig(raw) {
     notifyError: bool(cfg.notifyError, true),
     notifyCompleted: bool(cfg.notifyCompleted, true),
     reminderDuration,
+    waitForInteraction: bool(cfg.waitForInteraction, false),
+    soundEnabled: bool(cfg.soundEnabled, false),
+    soundWaiting: sound(cfg.soundWaiting, 'soft'),
+    soundError: sound(cfg.soundError, 'alert'),
+    soundCompleted: sound(cfg.soundCompleted, 'ding'),
   };
 }
 
@@ -180,6 +190,41 @@ const CONFIG_DICT = {
       description: '自动弹出后多久收起（秒）：5 / 10 / 20 / 30，0 表示不自动收起。默认 10。',
     },
   }),
+  waitForInteraction: descriptor({
+    type: 'boolean',
+    meta: {
+      volatile: true, default: false,
+      description: '开启后，通知浮窗自动弹出时不会立刻开始关闭倒计时，而是等检测到系统里有鼠标或键盘活动后才开始倒计时；期间不操作就保持展开。默认关闭。',
+    },
+  }),
+  soundEnabled: descriptor({
+    type: 'boolean',
+    meta: {
+      volatile: true, default: false,
+      description: '是否在出现等待确认、任务出错、任务完成三类通知时播放提示音。默认关闭。',
+    },
+  }),
+  soundWaiting: descriptor({
+    type: 'string',
+    meta: {
+      volatile: true, default: 'soft',
+      description: '等待确认 / 回答通知的提示音：none 静音、soft 柔和、crisp 清脆、ding 叮咚、alert 提醒。',
+    },
+  }),
+  soundError: descriptor({
+    type: 'string',
+    meta: {
+      volatile: true, default: 'alert',
+      description: '任务出错通知的提示音：none 静音、soft 柔和、crisp 清脆、ding 叮咚、alert 提醒。',
+    },
+  }),
+  soundCompleted: descriptor({
+    type: 'string',
+    meta: {
+      volatile: true, default: 'ding',
+      description: '任务完成通知的提示音：none 静音、soft 柔和、crisp 清脆、ding 叮咚、alert 提醒。',
+    },
+  }),
 };
 
 export const Config = descriptor({
@@ -206,6 +251,11 @@ Config['~standard'] = {
           notifyError: makeVolatile(plain.notifyError),
           notifyCompleted: makeVolatile(plain.notifyCompleted),
           reminderDuration: makeVolatile(plain.reminderDuration),
+          waitForInteraction: makeVolatile(plain.waitForInteraction),
+          soundEnabled: makeVolatile(plain.soundEnabled),
+          soundWaiting: makeVolatile(plain.soundWaiting),
+          soundError: makeVolatile(plain.soundError),
+          soundCompleted: makeVolatile(plain.soundCompleted),
         },
       };
     } catch (error) {
@@ -704,7 +754,7 @@ export function apply(ctx, rawConfig) {
       const next = normalizeConfig(rawLive);
       if (JSON.stringify(next) === JSON.stringify(live)) return;
       live = next;
-      hostLog(`config live update size=${live.size} opacity=${live.opacity} showCount=${live.showCount} showBubble=${live.showBubble} edgeSnap=${live.edgeSnap} reminderEnabled=${live.reminderEnabled} notifyWaiting=${live.notifyWaiting} notifyError=${live.notifyError} notifyCompleted=${live.notifyCompleted} reminderDuration=${live.reminderDuration}`);
+      hostLog(`config live update size=${live.size} opacity=${live.opacity} showCount=${live.showCount} showBubble=${live.showBubble} edgeSnap=${live.edgeSnap} reminderEnabled=${live.reminderEnabled} notifyWaiting=${live.notifyWaiting} notifyError=${live.notifyError} notifyCompleted=${live.notifyCompleted} reminderDuration=${live.reminderDuration} waitForInteraction=${live.waitForInteraction} soundEnabled=${live.soundEnabled} soundWaiting=${live.soundWaiting} soundError=${live.soundError} soundCompleted=${live.soundCompleted}`);
       sendLine(child, configLine());
       publish();
     } catch (error) {
