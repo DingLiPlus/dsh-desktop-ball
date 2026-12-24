@@ -1,8 +1,15 @@
-name: Publish release to npm
+name: Release and publish to npm
 
-# Every published GitHub Release is mirrored to npm automatically. The manual
-# trigger can backfill an existing tag (for example after a transient outage).
+# 发布流程：
+# 1. push 到 main → release-please 维护 Release PR（版本号 + CHANGELOG.md）。
+#    在 Release PR 中检查版本号并把 CHANGELOG 润色成面向用户的更新日志；合并 PR 即批准发布。
+#    同一次 workflow 运行里，release-please 会打 tag 并创建 GitHub Release，
+#    随后 publish job 通过 npm Trusted Publishing（GitHub OIDC）发布，无需 NPM_TOKEN。
+# 2. 手动创建并发布 GitHub Release（例如用 gh release create --notes-file）→ release 事件触发 publish job。
+# 3. 在 Actions 页面手动运行本工作流并填已有 tag → 补发（幂等）。
 on:
+  push:
+    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
@@ -12,23 +19,49 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
-  id-token: write
-
 concurrency:
-  group: npm-release-${{ github.event.release.tag_name || inputs.tag }}
+  group: release-${{ github.event.release.tag_name || inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
+  release-please:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Maintain Release PR, then tag and create the GitHub Release
+        id: release
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
   publish:
+    needs: release-please
+    if: |
+      always() && (
+        github.event_name == 'release' ||
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && needs.release-please.outputs.release_created == 'true')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Check out the released tag
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ github.event.release.tag_name || needs.release-please.outputs.tag_name || inputs.tag }}
 
       - name: Set up Node.js and the npm registry
         uses: actions/setup-node@v4
@@ -36,10 +69,20 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
 
+      - name: Ensure npm CLI supports Trusted Publishing
+        run: |
+          set -euo pipefail
+          CURRENT="$(npm --version)"
+          echo "npm $CURRENT"
+          if [ "$(printf '%s\n' 11.5.1 "$CURRENT" | sort -V | head -n1)" != "11.5.1" ]; then
+            npm install -g npm@latest
+            echo "upgraded to npm $(npm --version)"
+          fi
+
       - name: Verify release tag matches package.json
         id: meta
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || needs.release-please.outputs.tag_name || inputs.tag }}
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
@@ -81,19 +124,14 @@ jobs:
           echo "exists=false" >> "$GITHUB_OUTPUT"
           echo "Will publish ${PACKAGE_NAME}@${VERSION} to npm." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publish package to npm
+      - name: Publish package to npm (Trusted Publishing / OIDC)
         if: steps.existing.outputs.exists != 'true'
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ steps.meta.outputs.version }}
           DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
         run: |
           set -euo pipefail
-          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
-            echo "::error::GitHub Actions secret NPM_TOKEN is missing. Configure a granular npm access token with read/write package access and bypass 2FA."
-            exit 1
-          fi
-          npm publish --access public --provenance --tag "$DIST_TAG"
+          npm publish --access public --tag "$DIST_TAG"
 
       - name: Verify the version is available on npm
         env:
