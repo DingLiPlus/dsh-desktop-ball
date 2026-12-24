@@ -33,6 +33,8 @@
 
 ## 一次性配置：npm Trusted Publishing
 
+0. **先给 npm 账号开启 2FA（`auth-and-writes`）**：未开启时 `npm trust` 与网页配置都会被 registry 拒绝，返回 `403 {"message":"Please enable 2fa for your account"}`（2026-12-24 对账号 `dingniuniu` 实测 `tfa: false`）。在 npmjs.com → Account → Two-Factor Authentication 用验证器 App 或安全密钥开启，级别选 `auth-and-writes`；也可在交互终端运行 `npm profile enable-2fa auth-and-writes --registry https://registry.npmjs.org`。开启后 `npm trust` 会要求 OTP 或浏览器确认，必须在真实交互终端运行（无 TTY 的脚本里 `otplease` 无法弹提示，只会报 403）。
+
 1. 在 npmjs.com → 包 `@dingniuniu/dsh-desktop-ball` → Settings → **Trusted Publisher** → GitHub Actions：
    - Organization or user：`DingLiPlus`
    - Repository：`dsh-desktop-ball`
