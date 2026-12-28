@@ -4,7 +4,8 @@ name: Release and publish to npm
 # 1. push 到 main → release-please 维护 Release PR（版本号 + CHANGELOG.md）。
 #    在 Release PR 中检查版本号并把 CHANGELOG 润色成面向用户的更新日志；合并 PR 即批准发布。
 #    同一次 workflow 运行里，release-please 会打 tag 并创建 GitHub Release，
-#    随后 publish job 通过 npm Trusted Publishing（GitHub OIDC）发布，无需 NPM_TOKEN。
+#    随后 publish job 优先通过 npm Trusted Publishing（GitHub OIDC）发布；
+#    OIDC 不可用时回退到仓库 Secret NPM_TOKEN。
 # 2. 手动创建并发布 GitHub Release（例如用 gh release create --notes-file）→ release 事件触发 publish job。
 # 3. 在 Actions 页面手动运行本工作流并填已有 tag → 补发（幂等）。
 on:
@@ -126,13 +127,32 @@ jobs:
           echo "Will publish ${PACKAGE_NAME}@${VERSION} to npm." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish package to npm (Trusted Publishing / OIDC)
+        id: oidc
         if: steps.existing.outputs.exists != 'true'
+        continue-on-error: true
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
         run: |
           set -euo pipefail
           npm publish --access public --tag "$DIST_TAG"
+
+      - name: Publish package to npm (token fallback)
+        if: steps.existing.outputs.exists != 'true' && steps.oidc.outcome == 'failure'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
+            echo "::error::Trusted Publishing failed and GitHub Actions secret NPM_TOKEN is missing."
+            exit 1
+          fi
+          export NPM_CONFIG_USERCONFIG="$(mktemp)"
+          chmod 600 "$NPM_CONFIG_USERCONFIG"
+          printf 'registry=https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > "$NPM_CONFIG_USERCONFIG"
+          npm publish --access public --provenance --tag "$DIST_TAG"
 
       - name: Verify the version is available on npm
         env:

@@ -1,6 +1,6 @@
 # 发布新版本
 
-发布由 [release-please](https://github.com/googleapis/release-please) 准备版本号与 CHANGELOG，[release.yml](.github/workflows/release.yml) 负责打 tag、创建 GitHub Release，并通过 **npm Trusted Publishing（GitHub OIDC）** 发布到 npm。不再需要 `NPM_TOKEN`。
+发布由 [release-please](https://github.com/googleapis/release-please) 准备版本号与 CHANGELOG，[release.yml](.github/workflows/release.yml) 负责打 tag、创建 GitHub Release，并优先通过 **npm Trusted Publishing（GitHub OIDC）** 发布到 npm；OIDC 失败时回退到仓库 Secret `NPM_TOKEN`。
 
 ## 发布步骤
 
@@ -49,7 +49,7 @@
    ```
 
 2. 需要 npm CLI ≥ 11.5.1、Node ≥ 22.14.0。workflow 会检查 npm 版本，过低时自动 `npm install -g npm@latest`。
-3. 验证 OIDC 发布成功后，可删除仓库的 `NPM_TOKEN` secret，并在 npm 上作废旧令牌——workflow 已不再读取它。
+3. 验证 OIDC 发布成功后，可删除仓库的 `NPM_TOKEN` secret，并在 npm 上作废旧令牌——workflow 只在 OIDC 失败时回退读取它。
 4. 仓库 Settings → Actions → General → Workflow permissions 需允许 GitHub Actions 创建 Pull Request（`can_approve_pull_request_reviews=true`），否则 release-please 无法创建 Release PR。
 
 ## 更新日志要求（不变）
