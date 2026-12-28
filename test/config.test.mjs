@@ -121,6 +121,19 @@ test('settings page includes the interaction wait, sound sections and both local
   assert.match(overlay, /sounds\\'/);
 });
 
+test('settings page registers on the DSH 0.4 bundle config slot with the row config retained', () => {
+  const client = readFileSync(resolve(root, 'src/client.js'), 'utf8');
+  assert.match(client, /const BUNDLE_NAME = '@dingniuniu\/dsh-desktop-ball';/);
+  assert.match(client, /const CONFIG_ID = 'dsh-desktop-ball';/);
+  assert.match(client, /configForms = typeof ctx\.get === 'function' \? ctx\.get\('configForms'\) : undefined/);
+  assert.match(client, /const settings = configForms\.get\(CONFIG_ID\)/);
+  assert.match(client, /name: 'plugins\.bundle\.config'/);
+  assert.match(client, /key: BUNDLE_NAME/);
+  assert.match(client, /hooks: \{ settings \}/);
+  assert.match(client, /DesktopBallBundleSettings/);
+  assert.match(client, /name: 'plugins\.row\.config'/);
+});
+
 test('bundled sounds start and end at digital silence with a smooth release tail', () => {
   for (const id of ['soft', 'crisp', 'ding', 'alert']) {
     const buffer = readFileSync(resolve(root, 'assets/sounds', id + '.wav'));

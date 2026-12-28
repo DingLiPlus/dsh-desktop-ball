@@ -25,3 +25,7 @@ test('manifest icon export and package.json export agree with the declared icon'
   assert.equal(pkg.exports['./package.json'], './package.json');
   assert.match(pkg.exports['./locale/*.json'], /^\.\/locale\/\*\.json$/);
 });
+
+test('client manifest loads the settings service used by the package detail page', () => {
+  assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'));
+});

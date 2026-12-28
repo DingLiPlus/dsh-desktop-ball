@@ -1,9 +1,10 @@
 // DSH desktop status ball — Client half.
 //
-// Registers the Plugins-page configuration page of the `dsh-desktop-ball` row
-// (`plugins.row.config` slot). The visual controls talk to the Host through the
-// page-owned ConfigPageForm (`view` / `form` owner props): values come from the
-// Host settings mirror and every save is a path operation fenced by a revision.
+// Registers the settings form on the package detail page: DSH 0.4's
+// `plugins.bundle.config` slot (Settings tab) and the `dsh-desktop-ball` row's
+// `plugins.row.config` slot for older clients. The visual controls talk to the
+// Host through the settings mirror; every save is a path operation fenced by a
+// revision.
 window.__ModuleLoader__.load({
   id: '@dingniuniu/dsh-desktop-ball',
   factory(require) {
@@ -15,7 +16,9 @@ window.__ModuleLoader__.load({
     })();
 
     const NS = 'desktopBallSettings';
-    const ROW_KEY = '@dingniuniu/dsh-desktop-ball#dsh-desktop-ball';
+    const BUNDLE_NAME = '@dingniuniu/dsh-desktop-ball';
+    const CONFIG_ID = 'dsh-desktop-ball';
+    const ROW_KEY = BUNDLE_NAME + '#' + CONFIG_ID;
     const FIELDS = ['size', 'opacity', 'showCount', 'edgeSnap', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration', 'waitForInteraction', 'soundEnabled', 'soundWaiting', 'soundError', 'soundCompleted'];
     const DEFAULTS = Object.freeze({
       size: 50, opacity: 0.6, showCount: true, edgeSnap: true, showBubble: true,
@@ -769,10 +772,33 @@ const CSS = [
       return h(SettingsForm, { form, t });
     }
 
+    // DSH 0.4 renders a package's Settings tab from `plugins.bundle.config`;
+    // the Host still stores these values in the row's own config namespace.
+    function DesktopBallBundleSettings(props) {
+      const { useSettings, mutate, t } = props;
+      const state = useSettings((value) => value);
+      return h(SettingsForm, { form: { state, mutate }, t });
+    }
+
     return {
       inject: ['slots', 'locale', 'uiWorkspace'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }));
+
+        const configForms = typeof ctx.get === 'function' ? ctx.get('configForms') : undefined;
+        if (configForms && typeof configForms.get === 'function') {
+          const settings = configForms.get(CONFIG_ID);
+          ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+            name: 'plugins.bundle.config',
+            key: BUNDLE_NAME,
+            locale: NS,
+            inject: () => ({
+              hooks: { settings },
+              mutate: (ops, revision) => settings.mutate(ops, revision),
+            }),
+          }, DesktopBallBundleSettings));
+        }
+
         ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
           name: 'plugins.row.config',
           key: ROW_KEY,
