@@ -19,10 +19,10 @@ window.__ModuleLoader__.load({
     const BUNDLE_NAME = '@dingniuniu/dsh-desktop-ball';
     const CONFIG_ID = 'dsh-desktop-ball';
     const ROW_KEY = BUNDLE_NAME + '#' + CONFIG_ID;
-    const FIELDS = ['size', 'opacity', 'showCount', 'edgeSnap', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration', 'waitForInteraction', 'soundEnabled', 'soundWaiting', 'soundError', 'soundCompleted'];
+    const FIELDS = ['size', 'opacity', 'showCount', 'edgeSnap', 'showBubble', 'reminderEnabled', 'suppressCurrentSession', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration', 'waitForInteraction', 'soundEnabled', 'soundWaiting', 'soundError', 'soundCompleted'];
     const DEFAULTS = Object.freeze({
       size: 50, opacity: 0.6, showCount: true, edgeSnap: true, showBubble: true,
-      reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true,
+      reminderEnabled: true, suppressCurrentSession: false, notifyWaiting: true, notifyError: true, notifyCompleted: true,
       reminderDuration: 10,
       waitForInteraction: false, soundEnabled: false,
       soundWaiting: 'soft', soundError: 'alert', soundCompleted: 'ding',
@@ -45,9 +45,11 @@ window.__ModuleLoader__.load({
       edgeSnapLabel: '靠边吸附',
       edgeSnapHint: '把悬浮球拖近屏幕左边缘、右边缘或顶部边缘，靠近时出现引导光轨，松手吸附并收成极细的液态玻璃细条：左右两侧竖直，顶部横向，默认直径下约 6 DIP 粗。整条颜色随任务状态变化：空闲烟蓝、思考钴蓝、执行工具青绿、子代理靛紫、等待琥珀、出错绯红，并以流光或呼吸光提示节奏。有通知时，朝屏幕内侧会浮现一枚小巧的透明底描边徽标；浮窗与细条相距 16 DIP。悬停可展开浮窗，拖动细条时浮窗立即收起，拖离边缘恢复为悬浮球。关闭后悬浮球可自由停留在任意位置。',
       bubbleLabel: '悬停气泡',
-      bubbleHint: '鼠标停在悬浮球、贴边竖条或旁边的透明底数字徽标上约 0.25 秒后显示可点击的浮窗；徽标本身保持鼠标穿透，悬浮它也会展开浮窗。不用固定也能直接交互，点右上角的图钉图标可保持展开（固定后图钉变蓝）。关闭后仍可单击悬浮球或竖条打开列表、双击唤回 DSH。',
+      bubbleHint: '鼠标停在悬浮球、贴边竖条或旁边的透明底数字徽标上约 0.25 秒后显示可点击的浮窗；徽标本身保持鼠标穿透，悬浮它也会展开浮窗。不用固定也能直接交互，点关闭按钮左侧的图钉图标可保持展开（固定后图钉变蓝）。关闭后仍可单击悬浮球或竖条打开列表、双击唤回 DSH。',
       reminderLabel: '通知浮窗',
-      reminderHint: 'DSH 不在前台时，有新通知自动展开可点击列表，并在底部显示关闭倒计时；关闭后仍可悬停或单击查看、点右上角图钉图标保持展开与双击唤回。',
+      reminderHint: '有新通知时自动展开可点击列表，并在底部显示关闭倒计时；关闭后仍可悬停或单击查看、点关闭按钮左侧的图钉图标保持展开与双击唤回。',
+      suppressCurrentSessionLabel: '当前会话不通知',
+      suppressCurrentSessionHint: '开启后，DSH 在前台且正在查看该会话时，不再为这个会话弹出通知、播放提示音或增加通知数；其他会话照常通知。默认关闭。',
       waitingLabel: '等待确认 / 回答',
       waitingHint: '会话需要你确认或回答时发出通知。',
       errorLabel: '任务出错',
@@ -105,9 +107,11 @@ window.__ModuleLoader__.load({
       edgeSnapLabel: 'Edge snapping',
       edgeSnapHint: 'Drag the ball near the left, right or top edge of the screen to reveal a guide light; release to dock and fold it into an ultra-slender liquid-glass rail (about 6 DIP thick at the default ball size): vertical on either side and horizontal along the top. Its whole color follows task state: smoky blue when idle, cobalt while thinking, teal for tools, violet for subagents, amber while waiting and crimson on error, with flowing or pulsing light for rhythm. With notifications, a small transparent outlined badge appears on the inner side; the hover panel sits 16 DIP away. Hover to expand it, and dragging the rail immediately dismisses the panel before restoring the ball away from an edge. When off, the ball stays anywhere.',
       bubbleLabel: 'Hover bubble',
-      bubbleHint: 'Show a clickable panel after hovering the ball, the edge rail or its transparent number badge for about 0.25 s. The badge itself stays click-through, yet resting on it opens the panel. The panel is interactive without pinning; click the pushpin icon at the top right to keep it open (it turns blue while pinned). Single-click opening and double-click return still work when off.',
+      bubbleHint: 'Show a clickable panel after hovering the ball, the edge rail or its transparent number badge for about 0.25 s. The badge itself stays click-through, yet resting on it opens the panel. The panel is interactive without pinning; click the pushpin icon just left of the close button to keep it open (it turns blue while pinned). Single-click opening and double-click return still work when off.',
       reminderLabel: 'Notification panel',
-      reminderHint: 'Automatically show a clickable list for new notifications while DSH is not in the foreground, with a closing countdown in the footer. When off, hover or click the ball to inspect, click the top-right pushpin icon to keep the panel open, or double-click to return.',
+      reminderHint: 'Automatically show a clickable list for new notifications, with a closing countdown in the footer. When off, hover or click the ball to inspect, click the pushpin icon left of the close button to keep the panel open, or double-click to return.',
+      suppressCurrentSessionLabel: 'Mute the current session',
+      suppressCurrentSessionHint: 'When on, a notification for the session currently open in DSH is skipped while DSH is in the foreground: no popup, sound or notification count. Other sessions still notify. Off by default.',
       waitingLabel: 'Waiting for confirmation / answer',
       waitingHint: 'Notify when a session needs your confirmation or answer.',
       errorLabel: 'Task error',
@@ -231,6 +235,7 @@ const CSS = [
         edgeSnap: v.edgeSnap === undefined || v.edgeSnap === null ? DEFAULTS.edgeSnap : Boolean(v.edgeSnap),
         showBubble: v.showBubble === undefined ? DEFAULTS.showBubble : Boolean(v.showBubble),
         reminderEnabled: v.reminderEnabled === undefined ? DEFAULTS.reminderEnabled : Boolean(v.reminderEnabled),
+        suppressCurrentSession: v.suppressCurrentSession === undefined ? DEFAULTS.suppressCurrentSession : Boolean(v.suppressCurrentSession),
         notifyWaiting: v.notifyWaiting === undefined ? DEFAULTS.notifyWaiting : Boolean(v.notifyWaiting),
         notifyError: v.notifyError === undefined ? DEFAULTS.notifyError : Boolean(v.notifyError),
         notifyCompleted: v.notifyCompleted === undefined ? DEFAULTS.notifyCompleted : Boolean(v.notifyCompleted),
@@ -241,6 +246,21 @@ const CSS = [
         soundError: SOUND_IDS.includes(v.soundError) ? v.soundError : DEFAULTS.soundError,
         soundCompleted: SOUND_IDS.includes(v.soundCompleted) ? v.soundCompleted : DEFAULTS.soundCompleted,
       };
+    }
+
+    function readPresenceSessionId(ctx) {
+      try {
+        const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined;
+        const panelInfo = layout && layout.panelInfo && typeof layout.panelInfo.getSnapshot === 'function'
+          ? layout.panelInfo.getSnapshot() : undefined;
+        if (panelInfo && panelInfo.activePanelId !== null) return null;
+        const uiSession = typeof ctx.get === 'function' ? ctx.get('uiSession') : undefined;
+        const current = uiSession && uiSession.adapter ? uiSession.adapter.current : undefined;
+        const binding = current && typeof current.getSnapshot === 'function' ? current.getSnapshot() : undefined;
+        return binding && typeof binding.key === 'string' && binding.key.length > 0 ? binding.key : null;
+      } catch {
+        return null;
+      }
     }
 
     function SliderRow({ id, label, hint, value, min, max, step, display, disabled, onChange }) {
@@ -553,6 +573,7 @@ const CSS = [
       const edgeId = baseId + '-edge';
       const bubbleId = baseId + '-bubble';
       const reminderId = baseId + '-reminder';
+      const suppressCurrentId = baseId + '-suppress-current';
       const waitId = baseId + '-wait-interaction';
       const waitingId = baseId + '-waiting';
       const errorId = baseId + '-error';
@@ -665,6 +686,14 @@ const CSS = [
               onChange: (value) => edit('reminderEnabled', value),
             }),
             current.reminderEnabled ? h(React.Fragment, null,
+              h(ToggleRow, {
+                id: suppressCurrentId,
+                label: t('suppressCurrentSessionLabel'),
+                hint: t('suppressCurrentSessionHint'),
+                checked: current.suppressCurrentSession,
+                disabled,
+                onChange: (value) => edit('suppressCurrentSession', value),
+              }),
               h(ToggleRow, {
                 id: waitId,
                 label: t('waitForInteractionLabel'),
@@ -804,6 +833,69 @@ const CSS = [
           key: ROW_KEY,
           locale: NS,
         }, DesktopBallSettings));
+
+        // Report the conversation currently shown in the main panel. The Host
+        // forwards only this opaque session id to the overlay, which checks
+        // DSH foreground state before muting a notification for that session.
+        ctx.effect(() => {
+          let disposed = false;
+          let inFlight = false;
+          let queued = false;
+          let lastBody = '\u0000';
+          const controller = new AbortController();
+          const PRESENCE_URL = '/__dsh/desktop-ball/presence';
+          const readBody = () => JSON.stringify({ sessionId: readPresenceSessionId(ctx) });
+
+          async function sendPresence(force) {
+            if (disposed) return;
+            if (inFlight) { queued = true; return; }
+            const body = readBody();
+            if (!force && body === lastBody) return;
+            inFlight = true;
+            try {
+              const response = await fetch(PRESENCE_URL, {
+                method: 'POST',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json' },
+                body,
+                signal: controller.signal,
+              });
+              if (response.ok) lastBody = body;
+            } catch { /* retry on a later tick or window wake */ }
+            finally {
+              inFlight = false;
+              if (queued && !disposed) {
+                queued = false;
+                void sendPresence(false);
+              }
+            }
+          }
+
+          const check = () => { if (!disposed) void sendPresence(false); };
+          const onWake = () => {
+            if (disposed) return;
+            lastBody = '\u0000';
+            void sendPresence(true);
+          };
+          const timer = setInterval(check, 400);
+          window.addEventListener('focus', onWake);
+          document.addEventListener('visibilitychange', onWake);
+          onWake();
+
+          return () => {
+            disposed = true;
+            clearInterval(timer);
+            controller.abort();
+            window.removeEventListener('focus', onWake);
+            document.removeEventListener('visibilitychange', onWake);
+            try {
+              if (navigator && typeof navigator.sendBeacon === 'function') {
+                navigator.sendBeacon(PRESENCE_URL, JSON.stringify({ sessionId: null }));
+              }
+            } catch { /* best effort on teardown */ }
+          };
+        });
 
         // The overlay's row clicks arrive as validated activation commands
         // through this same-origin, authenticated DSH route. Only the native

@@ -38,6 +38,8 @@
   "pinNamePin": "固定浮窗",
   "pinNameUnpin": "取消固定浮窗",
   "clearName": "一键清零通知",
+  "closeTip": "关闭浮窗，通知仍会保留",
+  "closeName": "关闭浮窗",
   "untitled": "未命名会话",
   "emptyList": "暂时没有运行中的任务或通知",
   "footerPreview": "点击会话打开 · 点图钉保持展开",

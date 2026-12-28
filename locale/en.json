@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DSH desktop status ball",
-    "description": "A Windows desktop status ball and actionable notification panel for DSH, with a liquid-glass look, session shortcuts, and waiting, error and completion alerts.\n\nTo adjust its appearance or notifications in DSH 0.4: open «Plugins → Installed», click «DSH desktop status ball» to open its detail page, and use the «Settings» tab; changes save automatically.",
+    "description": "A Windows desktop status ball and actionable notification panel for DSH, with a liquid-glass look, session shortcuts, and waiting, error and completion alerts.",
     "detail": "docs/DETAIL.md"
   }
 }

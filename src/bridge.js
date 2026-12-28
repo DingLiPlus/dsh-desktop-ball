@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 
 export const COMMAND_PATH = '/__dsh/desktop-ball/commands';
 export const ACK_PATH = '/__dsh/desktop-ball/ack';
+export const PRESENCE_PATH = '/__dsh/desktop-ball/presence';
 export const SOUND_PATH_PREFIX = '/__dsh/desktop-ball/sounds/';
 export const SOUND_IDS = Object.freeze(['soft', 'crisp', 'ding', 'alert']);
 const MAX_BODY_BYTES = 4096;
@@ -51,9 +52,9 @@ async function readBody(req) {
 }
 
 /**
- * @param {{ webServer: any, onAck: (value: any) => void, onError?: (message: string) => void }} options
+ * @param {{ webServer: any, onAck: (value: any) => void, onPresence?: (value: { sessionId: string | null }) => void, onError?: (message: string) => void }} options
  */
-export function installBridge({ webServer, onAck, onError = () => {} }) {
+export function installBridge({ webServer, onAck, onPresence = () => {}, onError = () => {} }) {
   /** @type {Set<{ respond: (command: any) => void, cancel: () => void }>} */
   const waiters = new Set();
   /** @type {any[]} */
@@ -148,6 +149,40 @@ export function installBridge({ webServer, onAck, onError = () => {} }) {
     }
   }
 
+  async function presenceHandler(req, res) {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      sendJson(res, 405, { error: 'method-not-allowed' });
+      return;
+    }
+    try {
+      const body = await readBody(req);
+      if (body.tooLarge) { sendJson(res, 413, { error: 'payload-too-large' }); return; }
+      if (typeof body.text !== 'string' || body.text.length === 0) {
+        sendJson(res, 400, { error: 'empty-body' });
+        return;
+      }
+      const value = JSON.parse(body.text);
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        sendJson(res, 400, { error: 'invalid-body' });
+        return;
+      }
+      let sessionId = null;
+      if (value.sessionId !== null && value.sessionId !== undefined) {
+        if (typeof value.sessionId !== 'string' || value.sessionId.length > 256) {
+          sendJson(res, 400, { error: 'invalid-session' });
+          return;
+        }
+        if (value.sessionId.length > 0) sessionId = value.sessionId;
+      }
+      onPresence({ sessionId });
+      sendEmpty(res, 204);
+    } catch (error) {
+      try { onError(error instanceof Error ? error.message : String(error)); } catch { /* stay quiet */ }
+      if (!res.headersSent) sendJson(res, 400, { error: 'bad-request' });
+    }
+  }
+
   const disposeCommand = webServer.register({
     kind: 'exact',
     path: COMMAND_PATH,
@@ -159,6 +194,12 @@ export function installBridge({ webServer, onAck, onError = () => {} }) {
     path: ACK_PATH,
     auth: 'required',
     handler: ackHandler,
+  });
+  const disposePresence = webServer.register({
+    kind: 'exact',
+    path: PRESENCE_PATH,
+    auth: 'required',
+    handler: presenceHandler,
   });
   const soundCache = new Map();
   const disposeSounds = SOUND_IDS.map((id) => {
@@ -203,6 +244,7 @@ export function installBridge({ webServer, onAck, onError = () => {} }) {
     waiters.clear();
     try { disposeCommand(); } catch { /* already disposed */ }
     try { disposeAck(); } catch { /* already disposed */ }
+    try { disposePresence(); } catch { /* already disposed */ }
     for (const dispose of disposeSounds) {
       try { dispose(); } catch { /* already disposed */ }
     }

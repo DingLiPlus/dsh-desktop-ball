@@ -211,6 +211,8 @@ $script:showCount = $true
 $script:showBubble = $true
 $script:edgeSnap = $true
 $script:reminderEnabled = $true
+$script:suppressCurrentSession = $false
+$script:currentSessionId = ''
 $script:notifyWaiting = $true
 $script:notifyError = $true
 $script:notifyCompleted = $true
@@ -595,12 +597,25 @@ $panelXaml = @'
         <Grid x:Name="PanelContent" Margin="18,15,18,13" Background="Transparent">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Grid Grid.Row="0" Background="Transparent">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <Border x:Name="HeaderDot" Width="8" Height="8" CornerRadius="4" VerticalAlignment="Top" Margin="0,6,0,0"/>
             <StackPanel Grid.Column="1" Margin="9,0,0,0">
               <TextBlock x:Name="HeaderTitle" FontSize="15" FontWeight="SemiBold" FontFamily="Microsoft YaHei UI, Segoe UI" TextTrimming="CharacterEllipsis"/>
               <TextBlock x:Name="ActivityText" Margin="0,2,0,0" FontSize="11.5" FontFamily="Microsoft YaHei UI, Segoe UI" TextTrimming="CharacterEllipsis"/>
             </StackPanel>
+            <Button x:Name="CloseButton" Grid.Column="3" Width="28" Height="28" Padding="0" Margin="4,-2,0,0" VerticalAlignment="Top" HorizontalAlignment="Right" Cursor="Hand" Focusable="True" BorderThickness="1" FontFamily="Segoe MDL2 Assets" FontSize="12" Content="&#xE711;">
+              <Button.Template>
+                <ControlTemplate TargetType="Button">
+                  <Border x:Name="CloseSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12" Padding="{TemplateBinding Padding}">
+                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CloseSurface" Property="Opacity" Value="0.78"/></Trigger>
+                    <Trigger Property="IsPressed" Value="True"><Setter TargetName="CloseSurface" Property="Opacity" Value="0.60"/></Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Button.Template>
+            </Button>
             <Button x:Name="PinButton" Grid.Column="2" Width="28" Height="28" Padding="0" Margin="8,-2,0,0" VerticalAlignment="Top" HorizontalAlignment="Right" Cursor="Hand" Focusable="True" BorderThickness="1" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE840;">
               <Button.Template>
                 <ControlTemplate TargetType="Button">
@@ -733,6 +748,7 @@ $script:divider = $script:panelWindow.FindName('Divider')
 $script:panelScroll = $script:panelWindow.FindName('PanelScroll')
 $script:panelItems = $script:panelWindow.FindName('PanelItems')
 $script:panelFooter = $script:panelWindow.FindName('PanelFooter')
+$script:closeButton = $script:panelWindow.FindName('CloseButton')
 $script:pinButton = $script:panelWindow.FindName('PinButton')
 $script:clearButton = $script:panelWindow.FindName('ClearButton')
 
@@ -1175,6 +1191,7 @@ function Apply-Config {
     if ($null -ne $script:pendingConfig.showBubble) { $script:showBubble = [bool]$script:pendingConfig.showBubble }
     if ($null -ne $script:pendingConfig.edgeSnap) { $script:edgeSnap = [bool]$script:pendingConfig.edgeSnap }
     if ($null -ne $script:pendingConfig.reminderEnabled) { $script:reminderEnabled = [bool]$script:pendingConfig.reminderEnabled }
+    if ($null -ne $script:pendingConfig.suppressCurrentSession) { $script:suppressCurrentSession = [bool]$script:pendingConfig.suppressCurrentSession }
     if ($null -ne $script:pendingConfig.notifyWaiting) { $script:notifyWaiting = [bool]$script:pendingConfig.notifyWaiting }
     if ($null -ne $script:pendingConfig.notifyError) { $script:notifyError = [bool]$script:pendingConfig.notifyError }
     if ($null -ne $script:pendingConfig.notifyCompleted) { $script:notifyCompleted = [bool]$script:pendingConfig.notifyCompleted }
@@ -1328,7 +1345,7 @@ function Apply-Config {
     }
 }
 
-$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount = $true; showBubble = $true; edgeSnap = $true; reminderEnabled = $true; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; waitForInteraction = $false; soundEnabled = $false; soundWaiting = 'soft'; soundError = 'alert'; soundCompleted = 'ding'; dshPid = 0 }
+$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount = $true; showBubble = $true; edgeSnap = $true; reminderEnabled = $true; suppressCurrentSession = $false; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; waitForInteraction = $false; soundEnabled = $false; soundWaiting = 'soft'; soundError = 'alert'; soundCompleted = 'ding'; dshPid = 0 }
 
 # ---------------------------------------------------------------- tones and animations
 $script:tones = @{
@@ -2300,8 +2317,13 @@ function Update-PanelHeader {
         [System.Windows.Automation.AutomationProperties]::SetName($script:pinButton, [string]$script:ui.pinNamePin)
         $script:pinButton.Background = New-ColorBrush ([string]$t.controlBg)
         $script:pinButton.BorderBrush = New-ColorBrush ([string]$t.divider)
-        $script:pinButton.Foreground = New-ColorBrush ([string]$t.controlFg)
+    $script:pinButton.Foreground = New-ColorBrush ([string]$t.controlFg)
     }
+    $script:closeButton.ToolTip = [string]$script:ui.closeTip
+    [System.Windows.Automation.AutomationProperties]::SetName($script:closeButton, [string]$script:ui.closeName)
+    $script:closeButton.Background = New-ColorBrush ([string]$t.controlBg)
+    $script:closeButton.BorderBrush = New-ColorBrush ([string]$t.divider)
+    $script:closeButton.Foreground = New-ColorBrush ([string]$t.controlFg)
     $script:clearButton.Content = [string][char]0xE74D
     $script:clearButton.ToolTip = [string]$script:ui.clearAllTip
     [System.Windows.Automation.AutomationProperties]::SetName($script:clearButton, [string]$script:ui.clearName)
@@ -2795,6 +2817,13 @@ function Handle-ActivationResult($msg) {
     }
 }
 
+function Invoke-PanelClose {
+    if (-not $script:panelOpen) { return }
+    $mode = $script:panelMode
+    Write-Log "manual close from mode=$mode"
+    Hide-Panel
+}
+
 function Invoke-PinToggle {
     if (-not $script:panelOpen -or $script:sessionLocked) { return }
     if ($script:panelMode -ne 'pinned') {
@@ -2913,6 +2942,15 @@ function Hide-ForSession {
 }
 
 # ---------------------------------------------------------------- protocol
+function Test-SuppressCurrentReminder($row) {
+    if (-not $script:suppressCurrentSession) { return $false }
+    if ([string]::IsNullOrEmpty($script:currentSessionId)) { return $false }
+    if ($null -eq $row) { return $false }
+    if ([string]$row.id -ne $script:currentSessionId) { return $false }
+    if ($script:dshPid -le 0) { return $false }
+    try { return [DshBallNative]::IsForegroundProcess([uint32]$script:dshPid) } catch { return $false }
+}
+
 function Handle-Line([string]$line) {
     if ([string]::IsNullOrWhiteSpace($line)) { return }
     try { $msg = $line | ConvertFrom-Json } catch { Write-Log "bad json line: $($_.Exception.Message)"; return }
@@ -2921,7 +2959,13 @@ function Handle-Line([string]$line) {
         'config' {
             $script:pendingConfig = $msg
             Apply-Config
-            Write-Log "config size=$script:size opacity=$script:opacityValue showCount=$script:showCount showBubble=$script:showBubble edgeSnap=$script:edgeSnap reminderEnabled=$script:reminderEnabled types=$script:notifyWaiting/$script:notifyError/$script:notifyCompleted duration=$script:reminderDuration dshPidKnown=$($script:dshPid -gt 0)"
+            Write-Log "config size=$script:size opacity=$script:opacityValue showCount=$script:showCount showBubble=$script:showBubble edgeSnap=$script:edgeSnap reminderEnabled=$script:reminderEnabled suppressCurrentSession=$script:suppressCurrentSession types=$script:notifyWaiting/$script:notifyError/$script:notifyCompleted duration=$script:reminderDuration dshPidKnown=$($script:dshPid -gt 0)"
+        }
+        'presence' {
+            if ($null -ne $msg.sessionId -and [string]$msg.sessionId -ne '') { $script:currentSessionId = [string]$msg.sessionId }
+            else { $script:currentSessionId = '' }
+            $known = -not [string]::IsNullOrEmpty($script:currentSessionId)
+            Write-Log "presence currentSessionKnown=$known"
         }
         'state' {
             $script:clearingNotifications = $false
@@ -2947,20 +2991,29 @@ function Handle-Line([string]$line) {
             $currentKeys = Get-CurrentReminderKeys $rows
             $newKeys = 0
             $newReminderTypes = @{}
-            foreach ($k in $currentKeys.Keys) {
-                if (-not $prevSeen.ContainsKey($k)) { $newKeys++ }
-            }
+            $suppressedSessions = @{}
+            $baseline = $script:firstSnapshot
             foreach ($r in @($rows)) {
                 if ($null -eq $r -or $null -eq $r.reminder) { continue }
                 $rk = Get-ReminderKey $r
                 if ([string]::IsNullOrEmpty($rk)) { continue }
                 if ($prevSeen.ContainsKey($rk)) { continue }
+                if (-not $baseline -and (Test-SuppressCurrentReminder $r)) {
+                    $sid = [string]$r.id
+                    if (-not [string]::IsNullOrEmpty($sid)) { $suppressedSessions[$sid] = $true }
+                    continue
+                }
+                $newKeys++
                 $ty = [string]$r.reminder
                 if ($ty -eq 'waiting' -or $ty -eq 'error' -or $ty -eq 'completed') { $newReminderTypes[$ty] = $true }
             }
-            $baseline = $script:firstSnapshot
             $script:seenReminders = $currentKeys
             $script:firstSnapshot = $false
+            foreach ($sid in $suppressedSessions.Keys) {
+                try {
+                    Write-Stdout (@{ type = 'suppress-reminder'; sessionId = [string]$sid } | ConvertTo-Json -Compress)
+                } catch { Write-Log 'suppress reminder request failed' }
+            }
             if (-not $baseline -and $script:soundEnabled -and -not $script:notificationsPaused -and -not $script:sessionLocked) {
                 foreach ($ty in @('waiting', 'error', 'completed')) {
                     if ($newReminderTypes.ContainsKey($ty)) { Invoke-NotifySound $ty }
@@ -3022,6 +3075,9 @@ function Poll-Stdin {
 }
 
 # ---------------------------------------------------------------- interaction wiring
+$script:closeButton.Add_Click({
+    try { Invoke-PanelClose } catch { Write-Log "close click failed: $($_.Exception.Message)" }
+})
 $script:pinButton.Add_Click({
     try { Invoke-PinToggle } catch { Write-Log "pin click failed: $($_.Exception.Message)" }
 })

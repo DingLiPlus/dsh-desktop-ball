@@ -31,7 +31,7 @@ test('new config preserves existing normalization, clamping and notification cho
   });
   assert.deepEqual(cfg, {
     size: 96, opacity: 0.3, showCount: false, showBubble: false, edgeSnap: false,
-    reminderEnabled: false, notifyWaiting: false, notifyError: false,
+    reminderEnabled: false, suppressCurrentSession: false, notifyWaiting: false, notifyError: false,
     notifyCompleted: true, reminderDuration: 20,
     waitForInteraction: false, soundEnabled: false,
     soundWaiting: 'soft', soundError: 'alert', soundCompleted: 'ding',
@@ -62,6 +62,8 @@ test('settings page normalization keeps edgeSnap, including an explicit false', 
   assert.equal(normalizeValues({}).edgeSnap, true);
   assert.equal(normalizeValues({ edgeSnap: null }).edgeSnap, true);
   assert.equal(Object.hasOwn(normalizeValues({ edgeSnap: false }), 'edgeSnap'), true);
+  assert.equal(normalizeValues({}).suppressCurrentSession, false);
+  assert.equal(normalizeValues({ suppressCurrentSession: true }).suppressCurrentSession, true);
 });
 
 test('Config schema validates and exposes a volatile edgeSnap field with an explanatory label', () => {
@@ -119,6 +121,71 @@ test('settings page includes the interaction wait, sound sections and both local
   assert.match(overlay, /footerWaitInteraction/);
   assert.match(overlay, /function Invoke-NotifySound/);
   assert.match(overlay, /sounds\\'/);
+});
+
+test('current-session mute defaults off, accepts live values and is exposed as a volatile setting', () => {
+  assert.equal(stack({}).suppressCurrentSession, false);
+  assert.equal(stack({ suppressCurrentSession: true }).suppressCurrentSession, true);
+  assert.equal(stack({ suppressCurrentSession: ref(() => true) }).suppressCurrentSession, true);
+  assert.equal(Config.dict.suppressCurrentSession.type, 'boolean');
+  assert.equal(Config.dict.suppressCurrentSession.meta.default, false);
+  assert.equal(Config.dict.suppressCurrentSession.meta.volatile, true);
+  assert.match(Config.dict.suppressCurrentSession.meta.description, /当前会话|前台/);
+  const result = Config['~standard'].validate({ suppressCurrentSession: true });
+  assert.equal(result.value.suppressCurrentSession.get(), true);
+  assert.equal(Config['~standard'].validate({}).value.suppressCurrentSession.get(), false);
+});
+
+test('plugin descriptions omit setup guidance and keep their feature summary', () => {
+  const zh = JSON.parse(readFileSync(resolve(root, 'locale/zh.json'), 'utf8'));
+  const en = JSON.parse(readFileSync(resolve(root, 'locale/en.json'), 'utf8'));
+  assert.match(zh.meta.description, /DSH 状态悬浮球/);
+  assert.doesNotMatch(zh.meta.description, /调整外观或通知|插件 → 已安装|设置就在/);
+  assert.match(en.meta.description, /Windows desktop status ball/);
+  assert.doesNotMatch(en.meta.description, /To adjust its appearance|Plugins → Installed|Settings.*tab/i);
+});
+
+test('notification panel exposes a manual close control wired to Hide-Panel', () => {
+  const overlay = readFileSync(resolve(root, 'src/overlay.ps1'), 'utf8');
+  const ui = JSON.parse(readFileSync(resolve(root, 'src/ui/zh.json'), 'utf8'));
+  assert.match(overlay, /x:Name="PinButton" Grid\.Column="2"/);
+  assert.match(overlay, /x:Name="CloseButton" Grid\.Column="3"[\s\S]*?Content="&#xE711;"/);
+  assert.match(overlay, /\$script:closeButton = \$script:panelWindow\.FindName\('CloseButton'\)/);
+  assert.match(overlay, /function Invoke-PanelClose \{[\s\S]*?Hide-Panel/);
+  assert.match(overlay, /\$script:closeButton\.Add_Click\(\{[\s\S]*?Invoke-PanelClose/);
+  assert.match(overlay, /\$script:closeButton\.ToolTip = \[string\]\$script:ui\.closeTip/);
+  assert.equal(ui.closeName, '关闭浮窗');
+  assert.equal(ui.closeTip, '关闭浮窗，通知仍会保留');
+});
+
+test('current-session mute is wired end to end from settings to overlay', () => {
+  const client = readFileSync(resolve(root, 'src/client.js'), 'utf8');
+  const host = readFileSync(resolve(root, 'src/host.js'), 'utf8');
+  const bridge = readFileSync(resolve(root, 'src/bridge.js'), 'utf8');
+  const overlay = readFileSync(resolve(root, 'src/overlay.ps1'), 'utf8');
+  const status = readFileSync(resolve(root, 'src/status.js'), 'utf8');
+  assert.match(client, /suppressCurrentSessionLabel: '当前会话不通知'/);
+  assert.match(client, /suppressCurrentSessionLabel: 'Mute the current session'/);
+  assert.match(client, /edit\('suppressCurrentSession', value\)/);
+  assert.match(client, /function readPresenceSessionId\(ctx\)/);
+  assert.match(client, /panelInfo\.activePanelId !== null/);
+  assert.match(client, /uiSession\.adapter\.current/);
+  assert.match(client, /\/__dsh\/desktop-ball\/presence/);
+  assert.match(host, /suppressCurrentSession: bool\(cfg\.suppressCurrentSession, false\)/);
+  assert.match(host, /onPresence: handlePresence/);
+  assert.match(host, /agg\.suppressReminder\(sessionId\)/);
+  assert.match(host, /msg\?\.type === 'suppress-reminder'/);
+  assert.match(host, /sendLine\(proc, presenceLine\(\)\)/);
+  assert.match(bridge, /PRESENCE_PATH = '\/__dsh\/desktop-ball\/presence'/);
+  assert.match(bridge, /async function presenceHandler\(req, res\)/);
+  assert.match(status, /function suppressReminder\(id\)/);
+  assert.match(overlay, /\$script:suppressCurrentSession = \$false/);
+  assert.match(overlay, /function Test-SuppressCurrentReminder\(\$row\)/);
+  assert.match(overlay, /IsForegroundProcess\(\[uint32\]\$script:dshPid\)/);
+  assert.match(overlay, /\[string\]\$row\.id -ne \$script:currentSessionId/);
+  assert.match(overlay, /'presence' \{/);
+  assert.match(overlay, /type = 'suppress-reminder'; sessionId = \[string\]\$sid/);
+  assert.match(overlay, /if \(-not \$baseline -and \(Test-SuppressCurrentReminder \$r\)\)/);
 });
 
 test('settings page registers on the DSH 0.4 bundle config slot with the row config retained', () => {
@@ -269,8 +336,8 @@ test('visual review round keeps rail, ball and badge changes while the panel sta
   assert.match(overlay, /function New-BadgeRingBrush/);
   assert.match(overlay, /function New-BadgeTintBrush/);
   assert.match(overlay, /\$script:dockBadgeRing\.BorderBrush = New-BadgeRingBrush \$toneHex/);
-  // Every fresh reminder auto-opens the panel regardless of foreground state;
-  // the old DSH-foreground gates are gone entirely.
+  // By default every fresh reminder auto-opens the panel; foreground muting
+  // is opt-in through the separate current-session setting.
   assert.match(overlay, /-not \$script:notificationsPaused -and -not \$script:sessionLocked\) \{\r?\nif \(-not \$script:panelOpen\) \{\r?\nShow-Panel 'auto'/);
   assert.doesNotMatch(overlay, /auto panel hidden: DSH foreground/);
   assert.doesNotMatch(overlay, /autoFromCompletion/);

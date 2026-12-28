@@ -324,6 +324,38 @@ test('wait kinds label approval, question and generic waits without losing balan
   assert.equal(agg.view().sessions[0].label, LABELS.waitGeneral);
 });
 
+test('suppressReminder drops reminders for one foreground session without touching others', () => {
+  const { agg } = make();
+  agg.setStatus('a', 'running');
+  agg.waitStart('a', 'approval');
+  agg.setError('b');
+  agg.setStatus('c', 'running');
+  agg.endTurn('c', { kind: 'completed' });
+  agg.setStatus('c', 'idle');
+  assert.equal(buildPanel(agg.view().sessions).reminderCount, 3);
+
+  assert.equal(agg.suppressReminder('a'), true);
+  assert.equal(agg.suppressReminder('a'), false);
+  assert.equal(agg.suppressReminder('missing'), false);
+  assert.equal(agg.view().sessions.find(r => r.id === 'a').reminder, null);
+  assert.equal(agg.view().sessions.find(r => r.id === 'b').reminder, 'error');
+  assert.equal(agg.view().sessions.find(r => r.id === 'c').reminder, 'completed');
+  assert.equal(buildPanel(agg.view().sessions).reminderCount, 2);
+  // The underlying wait is still known; only its reminder is muted.
+  assert.equal(agg.snapshot().waiting, 1);
+  assert.equal(agg.view().sessions.find(r => r.id === 'a').state, 'waiting');
+
+  // A fresh wait creates a fresh reminder, and the next turn can notify again.
+  agg.waitStart('a', 'question');
+  assert.equal(agg.view().sessions.find(r => r.id === 'a').reminder, 'waiting');
+  assert.equal(agg.suppressReminder('a'), true);
+  agg.endTurn('a', { kind: 'completed' });
+  assert.equal(agg.view().sessions.find(r => r.id === 'a').reminder, 'completed');
+  assert.equal(agg.suppressReminder('a'), true);
+  assert.equal(agg.view().sessions.find(r => r.id === 'a').reminder, null);
+  assert.equal(agg.view().sessions.find(r => r.id === 'b').reminder, 'error');
+});
+
 test('titles are normalized metadata and stay out of the legacy snapshot', () => {
   const clock = { t: 1000 };
   const { agg } = make(clock);

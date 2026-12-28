@@ -261,6 +261,23 @@ export function createAggregator({ now = () => Date.now() } = {}) {
   }
 
   /**
+   * Drop every reminder currently surfaced for one session because the user
+   * is already viewing it in the foreground. Pending waits are muted for the
+   * current wait only; the next wait, error or completed turn notifies again.
+   */
+  function suppressReminder(id) {
+    if (!cleanId(id)) return false;
+    const s = sessions.get(id);
+    if (s === undefined) return false;
+    let changed = false;
+    if (s.waiting > 0 && !s.waitMuted) { s.waitMuted = true; changed = true; }
+    if (s.error) { s.error = false; s.errorAt = 0; changed = true; }
+    if (s.completedUnread) { s.completedUnread = false; changed = true; }
+    if (changed) s.updatedAt = now();
+    return changed;
+  }
+
+  /**
    * Dismiss every notification currently represented in the panel. Clearing
    * is not acknowledgement of the underlying task state: a still-pending wait
    * remains visible on the ball, and a later wait/error event (or a new run
@@ -450,6 +467,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     setError,
     endTurn,
     acknowledge,
+    suppressReminder,
     clearReminders,
     subagentStart,
     subagentEnd,
