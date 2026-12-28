@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/DingLiPlus/dsh-desktop-ball/compare/v0.4.0...v0.5.0) (2026-12-28)
+
+
+### 新增
+
+* 优化悬浮球通知与设置体验 ([890744e](https://github.com/DingLiPlus/dsh-desktop-ball/commit/890744e60b921f05566182617f16624f3ae69b00))
+
 ## [0.4.0](https://github.com/DingLiPlus/dsh-desktop-ball/compare/v0.3.0...v0.4.0) (2026-12-28)
 
 
