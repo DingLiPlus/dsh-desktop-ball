@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/DingLiPlus/dsh-desktop-ball/compare/v0.5.0...v0.5.1) (2026-12-29)
+
+
+### 修复
+
+* 主会话结束后仍识别运行中的子代理 ([02524ef](https://github.com/DingLiPlus/dsh-desktop-ball/commit/02524ef37f7638b47c7fc80b191a44896a27b7dc))
+
 ## [0.5.0](https://github.com/DingLiPlus/dsh-desktop-ball/compare/v0.4.0...v0.5.0) (2026-12-28)
 
 
