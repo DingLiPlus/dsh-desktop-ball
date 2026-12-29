@@ -188,6 +188,16 @@ test('current-session mute is wired end to end from settings to overlay', () => 
   assert.match(overlay, /if \(-not \$baseline -and \(Test-SuppressCurrentReminder \$r\)\)/);
 });
 
+test('background subagent activity is preserved across parent turn end and disposal', () => {
+  const host = readFileSync(resolve(root, 'src/host.js'), 'utf8');
+  const status = readFileSync(resolve(root, 'src/status.js'), 'utf8');
+  assert.match(host, /agg\.inspect\(agent\.id\)\?\.subagents\.size > 0\) \{\s*agg\.markDisposed\(agent\.id\)/);
+  assert.match(status, /disposed: false/);
+  assert.match(status, /function markDisposed\(id\)/);
+  assert.match(status, /if \(s\.subagents\.size > 0\) return 'running';/);
+  assert.match(status, /if \(s\.subagents\.size === 0 && s\.disposed\) \{ sessions\.delete\(parentSessionId\); return; \}/);
+});
+
 test('settings page registers on the DSH 0.4 bundle config slot with the row config retained', () => {
   const client = readFileSync(resolve(root, 'src/client.js'), 'utf8');
   assert.match(client, /const BUNDLE_NAME = '@dingniuniu\/dsh-desktop-ball';/);

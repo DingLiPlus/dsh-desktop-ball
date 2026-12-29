@@ -108,7 +108,7 @@ test('turn end clears transient markers but keeps a sticky error', () => {
   agg.subagentStart('a', 'run-1');
   agg.endTurn('a');
   const s0 = agg.inspect('a');
-  assert.deepEqual([s0.tools, s0.waiting, s0.subagents.size], [0, 0, 0]);
+  assert.deepEqual([s0.tools, s0.waiting, s0.subagents.size], [0, 0, 1]);
 
   agg.setStatus('a', 'idle');
   agg.setError('a');
@@ -130,8 +130,47 @@ test('idle status clears transient counters, including orphaned wrappers', () =>
   agg.subagentStart('a', 'run-1');
   agg.setStatus('a', 'idle');
   const s = agg.inspect('a');
-  assert.deepEqual([s.status, s.tools, s.waiting, s.subagents.size], ['idle', 0, 0, 0]);
+  assert.deepEqual([s.status, s.tools, s.waiting, s.subagents.size], ['idle', 0, 0, 1]);
+  assert.equal(agg.snapshot().state, 'running');
+  assert.equal(agg.snapshot().tone, 'subagent');
+  agg.subagentEnd('a', 'run-1');
   assert.equal(agg.snapshot().state, 'idle');
+});
+
+test('a running subagent keeps the parent session active after the main turn ends', () => {
+  const { agg } = make();
+  agg.setStatus('parent', 'running');
+  agg.toolStart('parent', 'task');
+  agg.subagentStart('parent', 'run-1');
+  agg.toolEnd('parent');
+  agg.endTurn('parent', { kind: 'completed' });
+  agg.setStatus('parent', 'idle');
+
+  const snap = agg.snapshot();
+  assert.equal(snap.state, 'running');
+  assert.equal(snap.tone, 'subagent');
+  assert.equal(snap.detail, LABELS.subagent);
+  const row = agg.view().sessions.find(r => r.id === 'parent');
+  assert.equal(row.state, 'running');
+  assert.equal(row.tone, 'subagent');
+  assert.equal(row.isRunning, true);
+  assert.equal(row.reminder, null);
+
+  agg.subagentEnd('parent', 'run-1');
+  assert.equal(agg.snapshot().state, 'idle');
+  const settled = agg.view().sessions.find(r => r.id === 'parent');
+  assert.equal(settled.reminder, 'completed');
+});
+
+test('disposing the parent agent keeps its row until the background subagent ends', () => {
+  const { agg } = make();
+  agg.setStatus('parent', 'running');
+  agg.subagentStart('parent', 'run-1');
+  agg.markDisposed('parent');
+  assert.equal(agg.snapshot().total, 1);
+  assert.equal(agg.snapshot().tone, 'subagent');
+  agg.subagentEnd('parent', 'run-1');
+  assert.equal(agg.snapshot().total, 0);
 });
 
 test('remove and reset drop every session and its counts', () => {

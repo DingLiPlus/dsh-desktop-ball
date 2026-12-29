@@ -67,7 +67,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       s = {
         status: 'idle', tools: 0, waiting: 0, waitKinds: [], waitMuted: false, waitAt: 0, error: false, errorAt: 0,
         completedAt: 0, completedUnread: false, subagents: new Set(), lastTool: null,
-        title: '', createdAt: 0, updatedAt: t, runningAt: 0,
+        title: '', createdAt: 0, updatedAt: t, runningAt: 0, disposed: false,
       };
       sessions.set(id, s);
     }
@@ -87,6 +87,13 @@ export function createAggregator({ now = () => Date.now() } = {}) {
 
   function remove(id) {
     sessions.delete(id);
+  }
+
+  /** Retain a disposed parent's row while background subagents are still active. */
+  function markDisposed(id) {
+    if (!cleanId(id)) return;
+    const s = sessions.get(id);
+    if (s !== undefined) s.disposed = true;
   }
 
   /** Store only the single-line title and creation time; never any message text. */
@@ -112,6 +119,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     if (status === 'running') {
       const wasRunning = s.status === 'running';
       s.status = 'running';
+      s.disposed = false;
       s.error = false;
       s.errorAt = 0;
       s.completedUnread = false;
@@ -128,7 +136,6 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       s.waitKinds = [];
       s.waitMuted = false;
       s.waitAt = 0;
-      s.subagents.clear();
       s.lastTool = null;
     }
   }
@@ -215,7 +222,6 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     s.waitKinds = [];
     s.waitMuted = false;
     s.waitAt = 0;
-    s.subagents.clear();
     s.lastTool = null;
     const t = now();
     if (kind === 'error') {
@@ -319,16 +325,16 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     if (s === undefined) return;
     if (typeof runId === 'string' && runId.length > 0) s.subagents.delete(runId);
     else s.subagents.clear();
+    if (s.subagents.size === 0 && s.disposed) { sessions.delete(parentSessionId); return; }
     s.updatedAt = now();
   }
 
   function derive(s) {
     if (s.waiting > 0) return 'waiting';
     if (s.error) return 'error';
+    if (s.subagents.size > 0) return 'running';
     if (s.completedUnread) return 'idle';
-    if (s.status === 'running') return 'running';
-    // A tool already in flight before the status transition still means busy.
-    if (s.tools > 0) return 'running';
+    if (s.status === 'running' || s.tools > 0) return 'running';
     return 'idle';
   }
 
@@ -414,15 +420,15 @@ export function createAggregator({ now = () => Date.now() } = {}) {
         reminder = 'error';
         label = LABELS.error;
         at = s.errorAt || s.updatedAt;
+      } else if (st === 'running') {
+        tone = runningTone(s);
+        label = LABELS[tone];
+        at = s.runningAt ? Math.max(s.runningAt, s.updatedAt) : s.updatedAt;
       } else if (s.completedUnread) {
         tone = 'completed';
         reminder = 'completed';
         label = LABELS.completed;
         at = s.completedAt || s.updatedAt;
-      } else if (st === 'running') {
-        tone = runningTone(s);
-        label = LABELS[tone];
-        at = s.runningAt ? Math.max(s.runningAt, s.updatedAt) : s.updatedAt;
       } else {
         tone = 'idle';
         label = LABELS.idle;
@@ -458,6 +464,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
   return {
     ensure,
     remove,
+    markDisposed,
     setMeta,
     setStatus,
     toolStart,

@@ -722,9 +722,13 @@ export function apply(ctx, rawConfig) {
   }), { global: true });
 
   ctx.on('agent/disposed', safe(({ agent }) => {
-    if (agent && typeof agent.id === 'string') sessionRoots.forget(agent.id);
     if (!isTopAgent(agent)) return;
-    agg.remove(agent.id);
+    if (agg.inspect(agent.id)?.subagents.size > 0) {
+      agg.markDisposed(agent.id);
+    } else {
+      if (typeof agent.id === 'string') sessionRoots.forget(agent.id);
+      agg.remove(agent.id);
+    }
     publish();
   }), { global: true });
 
