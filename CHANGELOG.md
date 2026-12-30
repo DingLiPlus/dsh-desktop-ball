@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/DingLiPlus/dsh-desktop-ball/compare/v0.5.1...v0.6.0) (2026-12-30)
+
+
+### 新增
+
+* 悬浮球通知与侧栏会话状态联动 ([3318d40](https://github.com/DingLiPlus/dsh-desktop-ball/commit/3318d40cf232dd6f6147f6131ac29d53519e8da7))
+
 ## [0.5.1](https://github.com/DingLiPlus/dsh-desktop-ball/compare/v0.5.0...v0.5.1) (2026-12-29)
 
 
