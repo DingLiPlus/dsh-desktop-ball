@@ -31,7 +31,7 @@ test('new config preserves existing normalization, clamping and notification cho
   });
   assert.deepEqual(cfg, {
     size: 96, opacity: 0.3, showCount: false, showBubble: false, edgeSnap: false,
-    reminderEnabled: false, suppressCurrentSession: false, notifyWaiting: false, notifyError: false,
+    reminderEnabled: false, notifyWaiting: false, notifyError: false,
     notifyCompleted: true, reminderDuration: 20,
     waitForInteraction: false, soundEnabled: false,
     soundWaiting: 'soft', soundError: 'alert', soundCompleted: 'ding',
@@ -62,8 +62,7 @@ test('settings page normalization keeps edgeSnap, including an explicit false', 
   assert.equal(normalizeValues({}).edgeSnap, true);
   assert.equal(normalizeValues({ edgeSnap: null }).edgeSnap, true);
   assert.equal(Object.hasOwn(normalizeValues({ edgeSnap: false }), 'edgeSnap'), true);
-  assert.equal(normalizeValues({}).suppressCurrentSession, false);
-  assert.equal(normalizeValues({ suppressCurrentSession: true }).suppressCurrentSession, true);
+  assert.equal(Object.hasOwn(normalizeValues({}), 'suppressCurrentSession'), false);
 });
 
 test('Config schema validates and exposes a volatile edgeSnap field with an explanatory label', () => {
@@ -123,17 +122,18 @@ test('settings page includes the interaction wait, sound sections and both local
   assert.match(overlay, /sounds\\'/);
 });
 
-test('current-session mute defaults off, accepts live values and is exposed as a volatile setting', () => {
-  assert.equal(stack({}).suppressCurrentSession, false);
-  assert.equal(stack({ suppressCurrentSession: true }).suppressCurrentSession, true);
-  assert.equal(stack({ suppressCurrentSession: ref(() => true) }).suppressCurrentSession, true);
-  assert.equal(Config.dict.suppressCurrentSession.type, 'boolean');
-  assert.equal(Config.dict.suppressCurrentSession.meta.default, false);
-  assert.equal(Config.dict.suppressCurrentSession.meta.volatile, true);
-  assert.match(Config.dict.suppressCurrentSession.meta.description, /当前会话|前台/);
-  const result = Config['~standard'].validate({ suppressCurrentSession: true });
-  assert.equal(result.value.suppressCurrentSession.get(), true);
-  assert.equal(Config['~standard'].validate({}).value.suppressCurrentSession.get(), false);
+test('the current-session mute setting and its presence link are gone from every layer', () => {
+  const client = readFileSync(resolve(root, 'src/client.js'), 'utf8');
+  const host = readFileSync(resolve(root, 'src/host.js'), 'utf8');
+  const bridge = readFileSync(resolve(root, 'src/bridge.js'), 'utf8');
+  const overlay = readFileSync(resolve(root, 'src/overlay.ps1'), 'utf8');
+  const status = readFileSync(resolve(root, 'src/status.js'), 'utf8');
+  const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
+  assert.equal(Config.dict.suppressCurrentSession, undefined);
+  assert.equal(Object.hasOwn(stack({}), 'suppressCurrentSession'), false);
+  for (const [name, source] of [['client', client], ['host', host], ['bridge', bridge], ['overlay', overlay], ['status', status], ['README', readme]]) {
+    assert.doesNotMatch(source, /suppressCurrentSession|suppressReminder|suppress-reminder|currentSessionId|presenceLine|handlePresence|desktop-ball\/presence|PRESENCE_PATH|Test-SuppressCurrentReminder/, name);
+  }
 });
 
 test('plugin descriptions omit setup guidance and keep their feature summary', () => {
@@ -158,34 +158,54 @@ test('notification panel exposes a manual close control wired to Hide-Panel', ()
   assert.equal(ui.closeTip, '关闭浮窗，通知仍会保留');
 });
 
-test('current-session mute is wired end to end from settings to overlay', () => {
+test('session status linkage is wired end to end: subscribe, push unread, drive reminders, write back read state', () => {
   const client = readFileSync(resolve(root, 'src/client.js'), 'utf8');
   const host = readFileSync(resolve(root, 'src/host.js'), 'utf8');
   const bridge = readFileSync(resolve(root, 'src/bridge.js'), 'utf8');
   const overlay = readFileSync(resolve(root, 'src/overlay.ps1'), 'utf8');
   const status = readFileSync(resolve(root, 'src/status.js'), 'utf8');
-  assert.match(client, /suppressCurrentSessionLabel: '当前会话不通知'/);
-  assert.match(client, /suppressCurrentSessionLabel: 'Mute the current session'/);
-  assert.match(client, /edit\('suppressCurrentSession', value\)/);
-  assert.match(client, /function readPresenceSessionId\(ctx\)/);
-  assert.match(client, /panelInfo\.activePanelId !== null/);
-  assert.match(client, /uiSession\.adapter\.current/);
-  assert.match(client, /\/__dsh\/desktop-ball\/presence/);
-  assert.match(host, /suppressCurrentSession: bool\(cfg\.suppressCurrentSession, false\)/);
-  assert.match(host, /onPresence: handlePresence/);
-  assert.match(host, /agg\.suppressReminder\(sessionId\)/);
-  assert.match(host, /msg\?\.type === 'suppress-reminder'/);
-  assert.match(host, /sendLine\(proc, presenceLine\(\)\)/);
-  assert.match(bridge, /PRESENCE_PATH = '\/__dsh\/desktop-ball\/presence'/);
-  assert.match(bridge, /async function presenceHandler\(req, res\)/);
-  assert.match(status, /function suppressReminder\(id\)/);
-  assert.match(overlay, /\$script:suppressCurrentSession = \$false/);
-  assert.match(overlay, /function Test-SuppressCurrentReminder\(\$row\)/);
-  assert.match(overlay, /IsForegroundProcess\(\[uint32\]\$script:dshPid\)/);
-  assert.match(overlay, /\[string\]\$row\.id -ne \$script:currentSessionId/);
-  assert.match(overlay, /'presence' \{/);
-  assert.match(overlay, /type = 'suppress-reminder'; sessionId = \[string\]\$sid/);
-  assert.match(overlay, /if \(-not \$baseline -and \(Test-SuppressCurrentReminder \$r\)\)/);
+  const readState = readFileSync(resolve(root, 'src/read-state.js'), 'utf8');
+  // Client: subscribes to DSH's session status table (same source as the sidebar dot).
+  assert.match(client, /ctx\.get\('uiSession:sessionStatus'\)/);
+  assert.match(client, /state\.completionUnread === true/);
+  assert.match(client, /failed: state\.completionFailed === true/);
+  assert.match(client, /status\.subscribe\(\(\) =>/);
+  assert.match(client, /state\.running === true/);
+  assert.match(client, /status\.readingReady/);
+  assert.match(client, /if \(!statusReady\(current\)\) return/);
+  assert.match(client, /\/__dsh\/desktop-ball\/session-status/);
+  // Client: the retry handle does not settle for an empty one-time snapshot when
+  // the status service is installed after this plugin applies.
+  assert.match(client, /retryTimer = setTimeout\(attach, 1000\)/);
+  // Client: clearing from the ball writes read state back to DSH.
+  assert.match(client, /command\.type === 'mark-read'/);
+  assert.match(client, /await status\.mark\(sessionId, false\)/);
+  // Bridge: authenticated route carries bounded unread completions.
+  assert.match(bridge, /SESSION_STATUS_PATH = '\/__dsh\/desktop-ball\/session-status'/);
+  assert.match(bridge, /async function sessionStatusHandler\(req, res\)/);
+  assert.match(bridge, /typeof failed !== 'boolean'/);
+  assert.match(bridge, /invalid-running/);
+  // Host: debounced read-state arbitration, shared by completion and error.
+  assert.match(host, /const readState = createReadStateSync\(\{ agg, publish, log: hostLog \}\)/);
+  assert.match(host, /onSessionStatus: readState\.handleSessionStatus/);
+  assert.match(readState, /const READ_STATE_DEBOUNCE_MS = 300/);
+  assert.match(readState, /agg\.markCompleted\(sessionId, \{ failed \}\)/);
+  assert.match(host, /if \(sessionStatusKnown\) return;\s*agg\.setError/);
+  assert.match(host, /agg\.endTurn\(id, \{ kind: 'status-driven' \}\)/);
+  assert.match(readState, /if \(!runningNow\.has\(sessionId\)\) scheduleCompletion\(sessionId, failed\)/);
+  // Regression: the shared snapshot's running flag must not rewrite the ball's
+  // running state; a stale running=true push would otherwise surface as
+  // "thinking" once the completed reminder is acknowledged.
+  assert.doesNotMatch(readState, /agg\.setStatus\(sessionId, 'running'\)/);
+  assert.doesNotMatch(readState, /agg\.setStatus\(/);
+  // Host: clearing a reminder also drops the sidebar dot, and opening a
+  // conversation explicitly confirms read state.
+  assert.match(host, /row\.reminder === 'completed' \|\| row\.reminder === 'error'/);
+  assert.match(host, /type: 'mark-read'/);
+  // Status layer: read-state completions can create rows DSH knows about.
+  assert.match(status, /function markCompleted\(id, \{ failed = false \} = \{\}\)/);
+  // Overlay needs no protocol change: the Host refresh drives its rows.
+  assert.match(overlay, /\$script:seenReminders = \$currentKeys/);
 });
 
 test('background subagent activity is preserved across parent turn end and disposal', () => {

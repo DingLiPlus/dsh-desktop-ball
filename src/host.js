@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAggregator, buildPanel, formatBadgeCount } from './status.js';
 import { installBridge } from './bridge.js';
+import { createReadStateSync } from './read-state.js';
 
 export const name = 'dsh-desktop-ball';
 export const inject = ['agents', 'webServer'];
@@ -70,7 +71,6 @@ export function normalizeConfig(raw) {
     showBubble: showBubble === undefined ? true : Boolean(showBubble),
     edgeSnap: bool(cfg.edgeSnap, true),
     reminderEnabled: bool(cfg.reminderEnabled, true),
-    suppressCurrentSession: bool(cfg.suppressCurrentSession, false),
     notifyWaiting: bool(cfg.notifyWaiting, true),
     notifyError: bool(cfg.notifyError, true),
     notifyCompleted: bool(cfg.notifyCompleted, true),
@@ -163,13 +163,6 @@ const CONFIG_DICT = {
       description: '有新通知时是否自动弹出通知浮窗，默认开启。关闭后仍可悬停或单击查看可交互列表、点击图钉图标保持展开（固定后变蓝）和双击唤回 DSH。',
     },
   }),
-  suppressCurrentSession: descriptor({
-    type: 'boolean',
-    meta: {
-      volatile: true, default: false,
-      description: '开启后，DSH 在前台且正在查看该会话时，不为此会话触发通知（浮窗、提示音与计数）；其他会话仍会通知。默认关闭。',
-    },
-  }),
   notifyWaiting: descriptor({
     type: 'boolean',
     meta: {
@@ -255,7 +248,6 @@ Config['~standard'] = {
           showBubble: makeVolatile(plain.showBubble),
           edgeSnap: makeVolatile(plain.edgeSnap),
           reminderEnabled: makeVolatile(plain.reminderEnabled),
-          suppressCurrentSession: makeVolatile(plain.suppressCurrentSession),
           notifyWaiting: makeVolatile(plain.notifyWaiting),
           notifyError: makeVolatile(plain.notifyError),
           notifyCompleted: makeVolatile(plain.notifyCompleted),
@@ -405,7 +397,6 @@ export function apply(ctx, rawConfig) {
   let suppressed = false;
   let latestLine = null;
   let lastKey = '';
-  let currentSessionId = null;
   let restartTimer = null;
   const restarts = [];
 
@@ -436,17 +427,8 @@ export function apply(ctx, rawConfig) {
     sendLine(child, JSON.stringify(value) + '\n');
   }
 
-  function presenceLine() {
-    return JSON.stringify({ type: 'presence', sessionId: currentSessionId }) + '\n';
-  }
-
-  function handlePresence(value) {
-    const next = typeof value?.sessionId === 'string' && value.sessionId.length > 0 ? value.sessionId : null;
-    if (next === currentSessionId) return;
-    currentSessionId = next;
-    sendLine(child, presenceLine());
-    hostLog(`client presence currentSessionKnown=${next !== null}`);
-  }
+  // ------------------------------------------------------------ session status sync
+  const readState = createReadStateSync({ agg, publish, log: hostLog });
 
   function failOverlayActivation(requestId) {
     writeOverlay({ type: 'activation-result', requestId, ok: false, reason: 'open-failed' });
@@ -498,9 +480,13 @@ export function apply(ctx, rawConfig) {
       // drops that session's sticky error display (the user has seen it by
       // opening it). A still-pending wait keeps its reminder until answered.
       try { agg.acknowledge(pending.id); } catch { /* ignore */ }
+      readState.dismiss([pending.id]);
       publish();
       hostLog('activation acknowledged by client');
       writeOverlay({ type: 'activation-result', requestId: value.requestId, ok: true });
+      // DSH itself acknowledges on open in a focused main view; asking
+      // explicitly keeps the sidebar dot in step even when it cannot.
+      bridge?.enqueueCommand({ type: 'mark-read', sessionIds: [pending.id] });
     } else {
       hostLog('client reported activation failure');
       writeOverlay({ type: 'activation-result', requestId: value.requestId, ok: false, reason: 'open-failed' });
@@ -509,23 +495,23 @@ export function apply(ctx, rawConfig) {
 
   function handleClearNotifications() {
     try {
+      const reminderIds = agg.view().sessions
+        .filter(row => row.reminder === 'completed' || row.reminder === 'error')
+        .map(row => row.id);
+      // Clearing dismisses every completion the sidebar still shows as
+      // unread too, including a debounced one not yet surfaced and an unread
+      // hidden behind a higher-priority waiting reminder.
+      const markIds = readState.readMarkIds(reminderIds);
       const cleared = agg.clearReminders();
       publish();
       hostLog(`notifications cleared count=${cleared}`);
-    } catch (error) {
-      hostLog(`clear notifications failed: ${error?.message ?? error}`);
-    }
-  }
-
-  function handleSuppressReminder(sessionId) {
-    if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > 256) return;
-    try {
-      if (agg.suppressReminder(sessionId)) {
-        publish();
-        hostLog('current-session reminder suppressed');
+      if (markIds.length > 0) {
+        // The ball dismissed these reminders; clear the sidebar dots too.
+        readState.dismiss(markIds);
+        bridge?.enqueueCommand({ type: 'mark-read', sessionIds: markIds });
       }
     } catch (error) {
-      hostLog(`suppress reminder failed: ${error?.message ?? error}`);
+      hostLog(`clear notifications failed: ${error?.message ?? error}`);
     }
   }
 
@@ -571,7 +557,6 @@ export function apply(ctx, rawConfig) {
         if (msg?.type === 'ready') {
           hostLog('overlay ready');
           sendLine(proc, configLine());
-          sendLine(proc, presenceLine());
           if (latestLine !== null) sendLine(proc, latestLine);
         } else if (msg?.type === 'hidden') {
           suppressed = true;
@@ -582,8 +567,6 @@ export function apply(ctx, rawConfig) {
           handleOverlayActivation(msg);
         } else if (msg?.type === 'clear-notifications') {
           handleClearNotifications();
-        } else if (msg?.type === 'suppress-reminder') {
-          handleSuppressReminder(msg.sessionId);
         } else {
           hostLog(`overlay stdout: unexpected type ${String(msg?.type ?? 'unknown').slice(0, 40)}`);
         }
@@ -625,7 +608,6 @@ export function apply(ctx, rawConfig) {
     // Config and the current snapshot can arrive before the overlay's reader
     // starts; the OS pipe buffers them, and 'ready' sends them again.
     sendLine(proc, configLine());
-    sendLine(proc, presenceLine());
     if (latestLine !== null) sendLine(proc, latestLine);
   }
 
@@ -717,6 +699,10 @@ export function apply(ctx, rawConfig) {
 
   ctx.on('agent/error', safe(({ agent }) => {
     if (!isTopAgent(agent)) return;
+    // With the read-state link live, an unread failed completion arrives
+    // through the shared status table; showing it here too would flash the
+    // ball for an error DSH already acknowledges in the foreground view.
+    if (sessionStatusKnown) return;
     agg.setError(agent.id);
     publish();
   }), { global: true });
@@ -778,7 +764,25 @@ export function apply(ctx, rawConfig) {
     const id = session?.id ?? session?.header?.id;
     if (typeof id !== 'string' || id.length === 0) return;
     if (event.type === 'turn/end') {
-      agg.endTurn(id, event.data?.reason);
+      const reason = event.data?.reason;
+      if (sessionStatusKnown) {
+        // Transient hygiene only: neutral reason clears in-flight markers and
+        // stale completion without creating a reminder. The read state drives
+        // the reminder, so a completion or error the foreground view already
+        // acknowledges never flashes the ball.
+        agg.endTurn(id, { kind: 'status-driven' });
+        refreshSessionMeta(session);
+        publish();
+      } else if (reason !== null && typeof reason === 'object' && reason.kind === 'completed') {
+        agg.endTurn(id);
+        refreshSessionMeta(session);
+        scheduleCompletion(id, false);
+        publish();
+      } else {
+        agg.endTurn(id, reason);
+        refreshSessionMeta(session);
+        publish();
+      }
       refreshSessionMeta(session);
       publish();
     } else if (event.type === 'session/title') {
@@ -796,7 +800,7 @@ export function apply(ctx, rawConfig) {
       const next = normalizeConfig(rawLive);
       if (JSON.stringify(next) === JSON.stringify(live)) return;
       live = next;
-      hostLog(`config live update size=${live.size} opacity=${live.opacity} showCount=${live.showCount} showBubble=${live.showBubble} edgeSnap=${live.edgeSnap} reminderEnabled=${live.reminderEnabled} suppressCurrentSession=${live.suppressCurrentSession} notifyWaiting=${live.notifyWaiting} notifyError=${live.notifyError} notifyCompleted=${live.notifyCompleted} reminderDuration=${live.reminderDuration} waitForInteraction=${live.waitForInteraction} soundEnabled=${live.soundEnabled} soundWaiting=${live.soundWaiting} soundError=${live.soundError} soundCompleted=${live.soundCompleted}`);
+      hostLog(`config live update size=${live.size} opacity=${live.opacity} showCount=${live.showCount} showBubble=${live.showBubble} edgeSnap=${live.edgeSnap} reminderEnabled=${live.reminderEnabled} notifyWaiting=${live.notifyWaiting} notifyError=${live.notifyError} notifyCompleted=${live.notifyCompleted} reminderDuration=${live.reminderDuration} waitForInteraction=${live.waitForInteraction} soundEnabled=${live.soundEnabled} soundWaiting=${live.soundWaiting} soundError=${live.soundError} soundCompleted=${live.soundCompleted}`);
       sendLine(child, configLine());
       publish();
     } catch (error) {
@@ -811,7 +815,7 @@ export function apply(ctx, rawConfig) {
       bridge = installBridge({
         webServer: ctx.webServer,
         onAck: handleActivationAck,
-        onPresence: handlePresence,
+        onSessionStatus: readState.handleSessionStatus,
         onError: () => { hostLog('bridge request error'); },
       });
       hostLog('session bridge registered');
@@ -826,6 +830,7 @@ export function apply(ctx, rawConfig) {
       stopping = true;
       for (const [, pending] of pendingActivations) clearTimeout(pending.timer);
       pendingActivations.clear();
+      readState.dispose();
       try { bridge?.dispose(); } catch { /* ignore */ }
       bridge = null;
       if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }

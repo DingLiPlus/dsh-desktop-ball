@@ -6,10 +6,12 @@ import { readFileSync } from 'node:fs';
 
 export const COMMAND_PATH = '/__dsh/desktop-ball/commands';
 export const ACK_PATH = '/__dsh/desktop-ball/ack';
-export const PRESENCE_PATH = '/__dsh/desktop-ball/presence';
+export const SESSION_STATUS_PATH = '/__dsh/desktop-ball/session-status';
 export const SOUND_PATH_PREFIX = '/__dsh/desktop-ball/sounds/';
 export const SOUND_IDS = Object.freeze(['soft', 'crisp', 'ding', 'alert']);
-const MAX_BODY_BYTES = 4096;
+const ACK_BODY_BYTES = 4096;
+const SESSION_STATUS_BODY_BYTES = 16384;
+const MAX_UNREAD_ITEMS = 64;
 const POLL_HOLD_MS = 15_000;
 const SOUND_DIR = new URL('../assets/sounds/', import.meta.url);
 
@@ -35,13 +37,13 @@ function sendEmpty(res, status) {
   res.end();
 }
 
-async function readBody(req) {
+async function readBody(req, maxBytes) {
   const chunks = [];
   let total = 0;
   let tooLarge = false;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > MAX_BODY_BYTES) {
+    if (total > maxBytes) {
       tooLarge = true;
       chunks.length = 0;
       continue;
@@ -52,9 +54,9 @@ async function readBody(req) {
 }
 
 /**
- * @param {{ webServer: any, onAck: (value: any) => void, onPresence?: (value: { sessionId: string | null }) => void, onError?: (message: string) => void }} options
+ * @param {{ webServer: any, onAck: (value: any) => void, onSessionStatus?: (value: { items: { sessionId: string, failed: boolean }[] }) => void, onError?: (message: string) => void }} options
  */
-export function installBridge({ webServer, onAck, onPresence = () => {}, onError = () => {} }) {
+export function installBridge({ webServer, onAck, onSessionStatus = () => {}, onError = () => {} }) {
   /** @type {Set<{ respond: (command: any) => void, cancel: () => void }>} */
   const waiters = new Set();
   /** @type {any[]} */
@@ -130,7 +132,7 @@ export function installBridge({ webServer, onAck, onPresence = () => {}, onError
       return;
     }
     try {
-      const body = await readBody(req);
+      const body = await readBody(req, ACK_BODY_BYTES);
       if (body.tooLarge) { sendJson(res, 413, { error: 'payload-too-large' }); return; }
       if (typeof body.text !== 'string' || body.text.length === 0) {
         sendJson(res, 400, { error: 'empty-body' });
@@ -149,14 +151,14 @@ export function installBridge({ webServer, onAck, onPresence = () => {}, onError
     }
   }
 
-  async function presenceHandler(req, res) {
+  async function sessionStatusHandler(req, res) {
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
       sendJson(res, 405, { error: 'method-not-allowed' });
       return;
     }
     try {
-      const body = await readBody(req);
+      const body = await readBody(req, SESSION_STATUS_BODY_BYTES);
       if (body.tooLarge) { sendJson(res, 413, { error: 'payload-too-large' }); return; }
       if (typeof body.text !== 'string' || body.text.length === 0) {
         sendJson(res, 400, { error: 'empty-body' });
@@ -167,15 +169,34 @@ export function installBridge({ webServer, onAck, onPresence = () => {}, onError
         sendJson(res, 400, { error: 'invalid-body' });
         return;
       }
-      let sessionId = null;
-      if (value.sessionId !== null && value.sessionId !== undefined) {
-        if (typeof value.sessionId !== 'string' || value.sessionId.length > 256) {
-          sendJson(res, 400, { error: 'invalid-session' });
+      const items = value.items;
+      if (!Array.isArray(items) || items.length > MAX_UNREAD_ITEMS) {
+        sendJson(res, 400, { error: 'invalid-items' });
+        return;
+      }
+      const unread = [];
+      for (const item of items) {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) { sendJson(res, 400, { error: 'invalid-item' }); return; }
+        const { sessionId, failed } = item;
+        if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > 256) { sendJson(res, 400, { error: 'invalid-session' }); return; }
+        if (typeof failed !== 'boolean') { sendJson(res, 400, { error: 'invalid-failed' }); return; }
+        unread.push({ sessionId, failed });
+      }
+      const running = [];
+      if (value.running !== undefined) {
+        if (!Array.isArray(value.running) || value.running.length > MAX_UNREAD_ITEMS) {
+          sendJson(res, 400, { error: 'invalid-running' });
           return;
         }
-        if (value.sessionId.length > 0) sessionId = value.sessionId;
+        for (const sessionId of value.running) {
+          if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > 256) {
+            sendJson(res, 400, { error: 'invalid-running-session' });
+            return;
+          }
+          running.push(sessionId);
+        }
       }
-      onPresence({ sessionId });
+      onSessionStatus({ items: unread, running });
       sendEmpty(res, 204);
     } catch (error) {
       try { onError(error instanceof Error ? error.message : String(error)); } catch { /* stay quiet */ }
@@ -195,11 +216,11 @@ export function installBridge({ webServer, onAck, onPresence = () => {}, onError
     auth: 'required',
     handler: ackHandler,
   });
-  const disposePresence = webServer.register({
+  const disposeSessionStatus = webServer.register({
     kind: 'exact',
-    path: PRESENCE_PATH,
+    path: SESSION_STATUS_PATH,
     auth: 'required',
-    handler: presenceHandler,
+    handler: sessionStatusHandler,
   });
   const soundCache = new Map();
   const disposeSounds = SOUND_IDS.map((id) => {
@@ -244,7 +265,7 @@ export function installBridge({ webServer, onAck, onPresence = () => {}, onError
     waiters.clear();
     try { disposeCommand(); } catch { /* already disposed */ }
     try { disposeAck(); } catch { /* already disposed */ }
-    try { disposePresence(); } catch { /* already disposed */ }
+    try { disposeSessionStatus(); } catch { /* already disposed */ }
     for (const dispose of disposeSounds) {
       try { dispose(); } catch { /* already disposed */ }
     }

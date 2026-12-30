@@ -19,10 +19,10 @@ window.__ModuleLoader__.load({
     const BUNDLE_NAME = '@dingniuniu/dsh-desktop-ball';
     const CONFIG_ID = 'dsh-desktop-ball';
     const ROW_KEY = BUNDLE_NAME + '#' + CONFIG_ID;
-    const FIELDS = ['size', 'opacity', 'showCount', 'edgeSnap', 'showBubble', 'reminderEnabled', 'suppressCurrentSession', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration', 'waitForInteraction', 'soundEnabled', 'soundWaiting', 'soundError', 'soundCompleted'];
+    const FIELDS = ['size', 'opacity', 'showCount', 'edgeSnap', 'showBubble', 'reminderEnabled', 'notifyWaiting', 'notifyError', 'notifyCompleted', 'reminderDuration', 'waitForInteraction', 'soundEnabled', 'soundWaiting', 'soundError', 'soundCompleted'];
     const DEFAULTS = Object.freeze({
       size: 50, opacity: 0.6, showCount: true, edgeSnap: true, showBubble: true,
-      reminderEnabled: true, suppressCurrentSession: false, notifyWaiting: true, notifyError: true, notifyCompleted: true,
+      reminderEnabled: true, notifyWaiting: true, notifyError: true, notifyCompleted: true,
       reminderDuration: 10,
       waitForInteraction: false, soundEnabled: false,
       soundWaiting: 'soft', soundError: 'alert', soundCompleted: 'ding',
@@ -48,8 +48,6 @@ window.__ModuleLoader__.load({
       bubbleHint: '鼠标停在悬浮球、贴边竖条或旁边的透明底数字徽标上约 0.25 秒后显示可点击的浮窗；徽标本身保持鼠标穿透，悬浮它也会展开浮窗。不用固定也能直接交互，点关闭按钮左侧的图钉图标可保持展开（固定后图钉变蓝）。关闭后仍可单击悬浮球或竖条打开列表、双击唤回 DSH。',
       reminderLabel: '通知浮窗',
       reminderHint: '有新通知时自动展开可点击列表，并在底部显示关闭倒计时；关闭后仍可悬停或单击查看、点关闭按钮左侧的图钉图标保持展开与双击唤回。',
-      suppressCurrentSessionLabel: '当前会话不通知',
-      suppressCurrentSessionHint: '开启后，DSH 在前台且正在查看该会话时，不再为这个会话弹出通知、播放提示音或增加通知数；其他会话照常通知。默认关闭。',
       waitingLabel: '等待确认 / 回答',
       waitingHint: '会话需要你确认或回答时发出通知。',
       errorLabel: '任务出错',
@@ -110,8 +108,6 @@ window.__ModuleLoader__.load({
       bubbleHint: 'Show a clickable panel after hovering the ball, the edge rail or its transparent number badge for about 0.25 s. The badge itself stays click-through, yet resting on it opens the panel. The panel is interactive without pinning; click the pushpin icon just left of the close button to keep it open (it turns blue while pinned). Single-click opening and double-click return still work when off.',
       reminderLabel: 'Notification panel',
       reminderHint: 'Automatically show a clickable list for new notifications, with a closing countdown in the footer. When off, hover or click the ball to inspect, click the pushpin icon left of the close button to keep the panel open, or double-click to return.',
-      suppressCurrentSessionLabel: 'Mute the current session',
-      suppressCurrentSessionHint: 'When on, a notification for the session currently open in DSH is skipped while DSH is in the foreground: no popup, sound or notification count. Other sessions still notify. Off by default.',
       waitingLabel: 'Waiting for confirmation / answer',
       waitingHint: 'Notify when a session needs your confirmation or answer.',
       errorLabel: 'Task error',
@@ -235,7 +231,6 @@ const CSS = [
         edgeSnap: v.edgeSnap === undefined || v.edgeSnap === null ? DEFAULTS.edgeSnap : Boolean(v.edgeSnap),
         showBubble: v.showBubble === undefined ? DEFAULTS.showBubble : Boolean(v.showBubble),
         reminderEnabled: v.reminderEnabled === undefined ? DEFAULTS.reminderEnabled : Boolean(v.reminderEnabled),
-        suppressCurrentSession: v.suppressCurrentSession === undefined ? DEFAULTS.suppressCurrentSession : Boolean(v.suppressCurrentSession),
         notifyWaiting: v.notifyWaiting === undefined ? DEFAULTS.notifyWaiting : Boolean(v.notifyWaiting),
         notifyError: v.notifyError === undefined ? DEFAULTS.notifyError : Boolean(v.notifyError),
         notifyCompleted: v.notifyCompleted === undefined ? DEFAULTS.notifyCompleted : Boolean(v.notifyCompleted),
@@ -248,18 +243,14 @@ const CSS = [
       };
     }
 
-    function readPresenceSessionId(ctx) {
+    // DSH's session status table is the single source shared with the sidebar:
+    // running, pending interaction, and unread completion/error reminders.
+    function sessionStatusService(ctx) {
       try {
-        const layout = typeof ctx.get === 'function' ? ctx.get('layout') : undefined;
-        const panelInfo = layout && layout.panelInfo && typeof layout.panelInfo.getSnapshot === 'function'
-          ? layout.panelInfo.getSnapshot() : undefined;
-        if (panelInfo && panelInfo.activePanelId !== null) return null;
-        const uiSession = typeof ctx.get === 'function' ? ctx.get('uiSession') : undefined;
-        const current = uiSession && uiSession.adapter ? uiSession.adapter.current : undefined;
-        const binding = current && typeof current.getSnapshot === 'function' ? current.getSnapshot() : undefined;
-        return binding && typeof binding.key === 'string' && binding.key.length > 0 ? binding.key : null;
+        if (typeof ctx.get !== 'function') return undefined;
+        return ctx.get('uiSession:sessionStatus') || ctx.get('uiSession')?.sessionStatus;
       } catch {
-        return null;
+        return undefined;
       }
     }
 
@@ -573,7 +564,6 @@ const CSS = [
       const edgeId = baseId + '-edge';
       const bubbleId = baseId + '-bubble';
       const reminderId = baseId + '-reminder';
-      const suppressCurrentId = baseId + '-suppress-current';
       const waitId = baseId + '-wait-interaction';
       const waitingId = baseId + '-waiting';
       const errorId = baseId + '-error';
@@ -686,14 +676,6 @@ const CSS = [
               onChange: (value) => edit('reminderEnabled', value),
             }),
             current.reminderEnabled ? h(React.Fragment, null,
-              h(ToggleRow, {
-                id: suppressCurrentId,
-                label: t('suppressCurrentSessionLabel'),
-                hint: t('suppressCurrentSessionHint'),
-                checked: current.suppressCurrentSession,
-                disabled,
-                onChange: (value) => edit('suppressCurrentSession', value),
-              }),
               h(ToggleRow, {
                 id: waitId,
                 label: t('waitForInteractionLabel'),
@@ -834,26 +816,44 @@ const CSS = [
           locale: NS,
         }, DesktopBallSettings));
 
-        // Report the conversation currently shown in the main panel. The Host
-        // forwards only this opaque session id to the overlay, which checks
-        // DSH foreground state before muting a notification for that session.
+        // Mirror DSH's session status table — the same source as the sidebar's
+        // unread dots and running flag — to the Host. When a session leaves
+        // the unread set (acknowledged anywhere), the Host drops the matching
+        // ball reminder, keeping both sides in agreement. Running sessions are
+        // included so a new turn can hide and later re-surface an old unread.
         ctx.effect(() => {
           let disposed = false;
           let inFlight = false;
           let queued = false;
           let lastBody = '\u0000';
+          let retryTimer = null;
+          let retrySendTimer = null;
           const controller = new AbortController();
-          const PRESENCE_URL = '/__dsh/desktop-ball/presence';
-          const readBody = () => JSON.stringify({ sessionId: readPresenceSessionId(ctx) });
+          const SESSION_STATUS_URL = '/__dsh/desktop-ball/session-status';
 
-          async function sendPresence(force) {
+          function readBody() {
+            const status = sessionStatusService(ctx);
+            const items = [];
+            const running = [];
+            if (status && typeof status.getSnapshot === 'function') {
+              for (const [sessionId, state] of status.getSnapshot()) {
+                if (state && state.completionUnread === true) items.push({ sessionId, failed: state.completionFailed === true });
+                if (state && state.running === true) running.push(sessionId);
+              }
+            }
+            return JSON.stringify({ items: items.slice(0, 64), running: running.slice(0, 64) });
+          }
+
+          async function sendSessionStatus() {
             if (disposed) return;
+            const current = sessionStatusService(ctx);
+            if (!statusReady(current)) return;
             if (inFlight) { queued = true; return; }
             const body = readBody();
-            if (!force && body === lastBody) return;
+            if (body === lastBody) return;
             inFlight = true;
             try {
-              const response = await fetch(PRESENCE_URL, {
+              const response = await fetch(SESSION_STATUS_URL, {
                 method: 'POST',
                 credentials: 'same-origin',
                 cache: 'no-store',
@@ -862,38 +862,64 @@ const CSS = [
                 signal: controller.signal,
               });
               if (response.ok) lastBody = body;
-            } catch { /* retry on a later tick or window wake */ }
+              else queueRetrySend();
+            } catch { queueRetrySend(); }
             finally {
               inFlight = false;
               if (queued && !disposed) {
                 queued = false;
-                void sendPresence(false);
+                void sendSessionStatus();
               }
             }
           }
 
-          const check = () => { if (!disposed) void sendPresence(false); };
-          const onWake = () => {
+          function queueRetrySend() {
+            if (disposed || retrySendTimer !== null) return;
+            retrySendTimer = setTimeout(() => {
+              retrySendTimer = null;
+              void sendSessionStatus();
+            }, 1500);
+          }
+
+          // The status service may be installed after this plugin applies, so
+          // wait for it rather than settling for an empty one-time snapshot.
+          let disposeSubscribe = () => {};
+          let disposeReady = () => {};
+          function statusReady(status) {
+            try {
+              const ready = status && status.readingReady;
+              return !ready || typeof ready.getSnapshot !== 'function' || ready.getSnapshot() === true;
+            } catch { return false; }
+          }
+          function attach() {
             if (disposed) return;
-            lastBody = '\u0000';
-            void sendPresence(true);
-          };
-          const timer = setInterval(check, 400);
-          window.addEventListener('focus', onWake);
-          document.addEventListener('visibilitychange', onWake);
-          onWake();
+            const status = sessionStatusService(ctx);
+            if (!status) {
+              retryTimer = setTimeout(attach, 1000);
+              return;
+            }
+            retryTimer = null;
+            if (typeof status.subscribe === 'function') {
+              disposeSubscribe = status.subscribe(() => { if (!disposed) void sendSessionStatus(); });
+            }
+            // The unread baseline arrives asynchronously; reporting an empty
+            // map before it is ready would falsely tell the Host that every
+            // reminder was acknowledged.
+            const ready = status.readingReady;
+            if (ready && typeof ready.subscribe === 'function') {
+              disposeReady = ready.subscribe(() => { if (!disposed && statusReady(status)) void sendSessionStatus(); });
+            }
+            if (statusReady(status)) void sendSessionStatus();
+          }
+          attach();
 
           return () => {
             disposed = true;
-            clearInterval(timer);
+            if (retryTimer !== null) clearTimeout(retryTimer);
+            if (retrySendTimer !== null) clearTimeout(retrySendTimer);
             controller.abort();
-            window.removeEventListener('focus', onWake);
-            document.removeEventListener('visibilitychange', onWake);
-            try {
-              if (navigator && typeof navigator.sendBeacon === 'function') {
-                navigator.sendBeacon(PRESENCE_URL, JSON.stringify({ sessionId: null }));
-              }
-            } catch { /* best effort on teardown */ }
+            disposeSubscribe();
+            disposeReady();
           };
         });
 
@@ -947,6 +973,16 @@ const CSS = [
                     ok = false;
                   }
                   await acknowledge(command.requestId, ok);
+                } else if (command && command.type === 'mark-read' && Array.isArray(command.sessionIds)) {
+                  // The ball dismissed these reminders; clear the sidebar's
+                  // unread dots so both sides stay in agreement. Best effort:
+                  // a failure leaves the dot until it is acknowledged elsewhere.
+                  const status = sessionStatusService(ctx);
+                  if (!status || typeof status.mark !== 'function') continue;
+                  for (const sessionId of command.sessionIds.slice(0, 64)) {
+                    if (typeof sessionId !== 'string' || sessionId.length === 0) continue;
+                    try { await status.mark(sessionId, false); } catch { /* dot stays; retried on the next clear */ }
+                  }
                 }
               } catch {
                 if (disposed) break;

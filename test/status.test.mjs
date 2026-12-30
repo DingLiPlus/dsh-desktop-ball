@@ -363,36 +363,85 @@ test('wait kinds label approval, question and generic waits without losing balan
   assert.equal(agg.view().sessions[0].label, LABELS.waitGeneral);
 });
 
-test('suppressReminder drops reminders for one foreground session without touching others', () => {
+test('read state drives completion and error reminders for sessions DSH marks unread', () => {
+  const clock = { t: 1000 };
+  const { agg } = make(clock);
+  // DSH's session status table is authoritative: it may name sessions the
+  // ball has never observed, so markCompleted creates the row.
+  agg.markCompleted('dsh-only', {});
+  let row = agg.view().sessions.find(r => r.id === 'dsh-only');
+  assert.equal(row.reminder, 'completed');
+  assert.equal(row.tone, 'completed');
+  assert.equal(row.at, 1000);
+  assert.equal(buildPanel(agg.view().sessions).reminderCount, 1);
+
+  // A failed unread completion surfaces as an error reminder.
+  clock.t = 2000;
+  agg.markCompleted('dsh-failed', { failed: true });
+  row = agg.view().sessions.find(r => r.id === 'dsh-failed');
+  assert.equal(row.reminder, 'error');
+  assert.equal(row.state, 'error');
+  assert.equal(row.at, 2000);
+  assert.equal(agg.snapshot().error, 1);
+
+  // Re-marking an already-unread session refreshes its reminder time only.
+  clock.t = 3000;
+  agg.markCompleted('dsh-only', {});
+  row = agg.view().sessions.find(r => r.id === 'dsh-only');
+  assert.equal(row.reminder, 'completed');
+  assert.equal(row.at, 3000);
+
+  // Read-state acknowledgement (the sidebar dot was cleared) drops both kinds.
+  assert.equal(agg.acknowledge('dsh-only'), true);
+  assert.equal(agg.acknowledge('dsh-failed'), true);
+  assert.equal(agg.acknowledge('dsh-only'), false);
+  assert.equal(agg.view().sessions.find(r => r.id === 'dsh-only').reminder, null);
+  assert.equal(agg.snapshot().error, 0);
+
+  // Garbage ids are ignored.
+  agg.markCompleted('', {});
+  agg.markCompleted(null, { failed: true });
+  assert.equal(agg.view().sessions.find(r => r.id === 'dsh-only').reminder, null);
+});
+
+test('read-state completion does not drop waiting priority or background subagents', () => {
   const { agg } = make();
   agg.setStatus('a', 'running');
   agg.waitStart('a', 'approval');
-  agg.setError('b');
-  agg.setStatus('c', 'running');
-  agg.endTurn('c', { kind: 'completed' });
-  agg.setStatus('c', 'idle');
-  assert.equal(buildPanel(agg.view().sessions).reminderCount, 3);
-
-  assert.equal(agg.suppressReminder('a'), true);
-  assert.equal(agg.suppressReminder('a'), false);
-  assert.equal(agg.suppressReminder('missing'), false);
-  assert.equal(agg.view().sessions.find(r => r.id === 'a').reminder, null);
-  assert.equal(agg.view().sessions.find(r => r.id === 'b').reminder, 'error');
-  assert.equal(agg.view().sessions.find(r => r.id === 'c').reminder, 'completed');
-  assert.equal(buildPanel(agg.view().sessions).reminderCount, 2);
-  // The underlying wait is still known; only its reminder is muted.
-  assert.equal(agg.snapshot().waiting, 1);
-  assert.equal(agg.view().sessions.find(r => r.id === 'a').state, 'waiting');
-
-  // A fresh wait creates a fresh reminder, and the next turn can notify again.
-  agg.waitStart('a', 'question');
+  agg.markCompleted('a', {});
   assert.equal(agg.view().sessions.find(r => r.id === 'a').reminder, 'waiting');
-  assert.equal(agg.suppressReminder('a'), true);
-  agg.endTurn('a', { kind: 'completed' });
-  assert.equal(agg.view().sessions.find(r => r.id === 'a').reminder, 'completed');
-  assert.equal(agg.suppressReminder('a'), true);
-  assert.equal(agg.view().sessions.find(r => r.id === 'a').reminder, null);
-  assert.equal(agg.view().sessions.find(r => r.id === 'b').reminder, 'error');
+
+  agg.setStatus('b', 'running');
+  agg.subagentStart('b', 'run-1');
+  agg.markCompleted('b', {});
+  const row = agg.view().sessions.find(r => r.id === 'b');
+  assert.equal(row.state, 'running');
+  assert.equal(row.tone, 'subagent', 'completed reminder yields while a background subagent runs');
+  assert.equal(row.reminder, null);
+  agg.subagentEnd('b', 'run-1');
+  assert.equal(agg.view().sessions.find(r => r.id === 'b').reminder, 'completed');
+});
+
+test('read-state failure flag flips an already unread reminder in both directions', () => {
+  const clock = { t: 1000 };
+  const { agg } = make(clock);
+  agg.markCompleted('s', {});
+  assert.equal(agg.view().sessions.find(r => r.id === 's').reminder, 'completed');
+
+  clock.t = 2000;
+  agg.markCompleted('s', { failed: true });
+  let row = agg.view().sessions.find(r => r.id === 's');
+  assert.equal(row.reminder, 'error');
+  assert.equal(row.state, 'error');
+  assert.equal(row.at, 2000);
+
+  clock.t = 3000;
+  agg.markCompleted('s', { failed: false });
+  row = agg.view().sessions.find(r => r.id === 's');
+  assert.equal(row.reminder, 'completed');
+  assert.equal(row.state, 'idle');
+  assert.equal(row.at, 3000);
+  assert.equal(agg.snapshot().error, 0);
 });
 
 test('titles are normalized metadata and stay out of the legacy snapshot', () => {

@@ -267,23 +267,6 @@ export function createAggregator({ now = () => Date.now() } = {}) {
   }
 
   /**
-   * Drop every reminder currently surfaced for one session because the user
-   * is already viewing it in the foreground. Pending waits are muted for the
-   * current wait only; the next wait, error or completed turn notifies again.
-   */
-  function suppressReminder(id) {
-    if (!cleanId(id)) return false;
-    const s = sessions.get(id);
-    if (s === undefined) return false;
-    let changed = false;
-    if (s.waiting > 0 && !s.waitMuted) { s.waitMuted = true; changed = true; }
-    if (s.error) { s.error = false; s.errorAt = 0; changed = true; }
-    if (s.completedUnread) { s.completedUnread = false; changed = true; }
-    if (changed) s.updatedAt = now();
-    return changed;
-  }
-
-  /**
    * Dismiss every notification currently represented in the panel. Clearing
    * is not acknowledgement of the underlying task state: a still-pending wait
    * remains visible on the ball, and a later wait/error event (or a new run
@@ -303,6 +286,36 @@ export function createAggregator({ now = () => Date.now() } = {}) {
       if (s.completedUnread) { s.completedUnread = false; cleared += 1; }
     }
     return cleared;
+  }
+
+  /**
+   * Surface the unread completion DSH's session status table reports, shared
+   * with the sidebar's green dot. DSH may name sessions the ball has never
+   * observed, so unlike subagentStart this creates the row. A failed unread
+   * completion surfaces as an error reminder; re-marking a session that is
+   * already unread only refreshes its reminder time. Read-state
+   * acknowledgement (the existing acknowledge) clears both kinds, keeping the
+   * ball and the sidebar in agreement.
+   */
+  function markCompleted(id, { failed = false } = {}) {
+    if (!cleanId(id)) return;
+    const s = slot(id);
+    const t = now();
+    s.completedAt = t;
+    s.completedUnread = true;
+    if (failed) {
+      if (!s.error) {
+        s.error = true;
+        s.errorAt = t;
+      }
+    } else if (s.error) {
+      // The shared read state is authoritative while it is connected: an
+      // unread completion whose latest turn succeeded is no longer an error.
+      s.error = false;
+      s.errorAt = 0;
+    }
+    s.updatedAt = t;
+    touch(failed ? 'error' : 'completed', failed ? LABELS.error : LABELS.completed);
   }
 
   /** A subagent run is attributed to its parent session; it never counts as its own session. */
@@ -474,7 +487,7 @@ export function createAggregator({ now = () => Date.now() } = {}) {
     setError,
     endTurn,
     acknowledge,
-    suppressReminder,
+    markCompleted,
     clearReminders,
     subagentStart,
     subagentEnd,

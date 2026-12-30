@@ -211,8 +211,6 @@ $script:showCount = $true
 $script:showBubble = $true
 $script:edgeSnap = $true
 $script:reminderEnabled = $true
-$script:suppressCurrentSession = $false
-$script:currentSessionId = ''
 $script:notifyWaiting = $true
 $script:notifyError = $true
 $script:notifyCompleted = $true
@@ -1191,7 +1189,6 @@ function Apply-Config {
     if ($null -ne $script:pendingConfig.showBubble) { $script:showBubble = [bool]$script:pendingConfig.showBubble }
     if ($null -ne $script:pendingConfig.edgeSnap) { $script:edgeSnap = [bool]$script:pendingConfig.edgeSnap }
     if ($null -ne $script:pendingConfig.reminderEnabled) { $script:reminderEnabled = [bool]$script:pendingConfig.reminderEnabled }
-    if ($null -ne $script:pendingConfig.suppressCurrentSession) { $script:suppressCurrentSession = [bool]$script:pendingConfig.suppressCurrentSession }
     if ($null -ne $script:pendingConfig.notifyWaiting) { $script:notifyWaiting = [bool]$script:pendingConfig.notifyWaiting }
     if ($null -ne $script:pendingConfig.notifyError) { $script:notifyError = [bool]$script:pendingConfig.notifyError }
     if ($null -ne $script:pendingConfig.notifyCompleted) { $script:notifyCompleted = [bool]$script:pendingConfig.notifyCompleted }
@@ -1345,7 +1342,7 @@ function Apply-Config {
     }
 }
 
-$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount = $true; showBubble = $true; edgeSnap = $true; reminderEnabled = $true; suppressCurrentSession = $false; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; waitForInteraction = $false; soundEnabled = $false; soundWaiting = 'soft'; soundError = 'alert'; soundCompleted = 'ding'; dshPid = 0 }
+$script:pendingConfig = [pscustomobject]@{ size = 50; opacity = 0.6; showCount = $true; showBubble = $true; edgeSnap = $true; reminderEnabled = $true; notifyWaiting = $true; notifyError = $true; notifyCompleted = $true; reminderDuration = 10; waitForInteraction = $false; soundEnabled = $false; soundWaiting = 'soft'; soundError = 'alert'; soundCompleted = 'ding'; dshPid = 0 }
 
 # ---------------------------------------------------------------- tones and animations
 $script:tones = @{
@@ -2942,14 +2939,6 @@ function Hide-ForSession {
 }
 
 # ---------------------------------------------------------------- protocol
-function Test-SuppressCurrentReminder($row) {
-    if (-not $script:suppressCurrentSession) { return $false }
-    if ([string]::IsNullOrEmpty($script:currentSessionId)) { return $false }
-    if ($null -eq $row) { return $false }
-    if ([string]$row.id -ne $script:currentSessionId) { return $false }
-    if ($script:dshPid -le 0) { return $false }
-    try { return [DshBallNative]::IsForegroundProcess([uint32]$script:dshPid) } catch { return $false }
-}
 
 function Handle-Line([string]$line) {
     if ([string]::IsNullOrWhiteSpace($line)) { return }
@@ -2959,13 +2948,7 @@ function Handle-Line([string]$line) {
         'config' {
             $script:pendingConfig = $msg
             Apply-Config
-            Write-Log "config size=$script:size opacity=$script:opacityValue showCount=$script:showCount showBubble=$script:showBubble edgeSnap=$script:edgeSnap reminderEnabled=$script:reminderEnabled suppressCurrentSession=$script:suppressCurrentSession types=$script:notifyWaiting/$script:notifyError/$script:notifyCompleted duration=$script:reminderDuration dshPidKnown=$($script:dshPid -gt 0)"
-        }
-        'presence' {
-            if ($null -ne $msg.sessionId -and [string]$msg.sessionId -ne '') { $script:currentSessionId = [string]$msg.sessionId }
-            else { $script:currentSessionId = '' }
-            $known = -not [string]::IsNullOrEmpty($script:currentSessionId)
-            Write-Log "presence currentSessionKnown=$known"
+            Write-Log "config size=$script:size opacity=$script:opacityValue showCount=$script:showCount showBubble=$script:showBubble edgeSnap=$script:edgeSnap reminderEnabled=$script:reminderEnabled types=$script:notifyWaiting/$script:notifyError/$script:notifyCompleted duration=$script:reminderDuration dshPidKnown=$($script:dshPid -gt 0)"
         }
         'state' {
             $script:clearingNotifications = $false
@@ -2991,29 +2974,18 @@ function Handle-Line([string]$line) {
             $currentKeys = Get-CurrentReminderKeys $rows
             $newKeys = 0
             $newReminderTypes = @{}
-            $suppressedSessions = @{}
             $baseline = $script:firstSnapshot
             foreach ($r in @($rows)) {
                 if ($null -eq $r -or $null -eq $r.reminder) { continue }
                 $rk = Get-ReminderKey $r
                 if ([string]::IsNullOrEmpty($rk)) { continue }
                 if ($prevSeen.ContainsKey($rk)) { continue }
-                if (-not $baseline -and (Test-SuppressCurrentReminder $r)) {
-                    $sid = [string]$r.id
-                    if (-not [string]::IsNullOrEmpty($sid)) { $suppressedSessions[$sid] = $true }
-                    continue
-                }
                 $newKeys++
                 $ty = [string]$r.reminder
                 if ($ty -eq 'waiting' -or $ty -eq 'error' -or $ty -eq 'completed') { $newReminderTypes[$ty] = $true }
             }
             $script:seenReminders = $currentKeys
             $script:firstSnapshot = $false
-            foreach ($sid in $suppressedSessions.Keys) {
-                try {
-                    Write-Stdout (@{ type = 'suppress-reminder'; sessionId = [string]$sid } | ConvertTo-Json -Compress)
-                } catch { Write-Log 'suppress reminder request failed' }
-            }
             if (-not $baseline -and $script:soundEnabled -and -not $script:notificationsPaused -and -not $script:sessionLocked) {
                 foreach ($ty in @('waiting', 'error', 'completed')) {
                     if ($newReminderTypes.ContainsKey($ty)) { Invoke-NotifySound $ty }

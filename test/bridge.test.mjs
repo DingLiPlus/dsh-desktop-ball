@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
-import { ACK_PATH, COMMAND_PATH, PRESENCE_PATH, SOUND_IDS, SOUND_PATH_PREFIX, installBridge } from '../src/bridge.js';
+import { ACK_PATH, COMMAND_PATH, SESSION_STATUS_PATH, SOUND_IDS, SOUND_PATH_PREFIX, installBridge } from '../src/bridge.js';
 
 class MockResponse extends EventEmitter {
   constructor() {
@@ -54,15 +54,15 @@ function setup() {
     },
   };
   const acknowledgements = [];
-  const presences = [];
+  const sessionStatusUpdates = [];
   const errors = [];
   const bridge = installBridge({
     webServer,
     onAck: (value) => acknowledgements.push(value),
-    onPresence: (value) => presences.push(value),
+    onSessionStatus: (value) => sessionStatusUpdates.push(value),
     onError: (message) => errors.push(message),
   });
-  return { bridge, routes, removed, acknowledgements, presences, errors };
+  return { bridge, routes, removed, acknowledgements, sessionStatusUpdates, errors };
 }
 
 function get(route, method = 'GET') {
@@ -84,7 +84,7 @@ function ack(route, payload, method = 'POST') {
 test('bridge registers exact authenticated command, ack and sound routes and removes all', () => {
   const { bridge, routes, removed } = setup();
   const soundPaths = SOUND_IDS.map((id) => SOUND_PATH_PREFIX + id + '.wav');
-  const allPaths = [COMMAND_PATH, ACK_PATH, PRESENCE_PATH, ...soundPaths];
+  const allPaths = [COMMAND_PATH, ACK_PATH, SESSION_STATUS_PATH, ...soundPaths];
   assert.equal(routes.size, allPaths.length);
   for (const path of allPaths) {
     const route = routes.get(path);
@@ -192,24 +192,30 @@ test('acknowledgements are validated, bounded and normalized before reaching the
   bridge.dispose();
 });
 
-test('presence reports only an opaque bounded session id and validates the request', async () => {
-  const { bridge, routes, presences, errors } = setup();
-  const route = routes.get(PRESENCE_PATH);
-  assert.equal((await ack(route, { sessionId: 'session-1', extra: 'ignored' })).status, 204);
-  assert.deepEqual(presences.at(-1), { sessionId: 'session-1' });
-  assert.equal((await ack(route, { sessionId: null })).status, 204);
-  assert.deepEqual(presences.at(-1), { sessionId: null });
-  assert.equal((await ack(route, {})).status, 204);
-  assert.deepEqual(presences.at(-1), { sessionId: null });
-  assert.equal((await ack(route, { sessionId: '' })).status, 204);
-  assert.deepEqual(presences.at(-1), { sessionId: null });
-  assert.equal((await ack(route, { sessionId: 42 })).status, 400);
-  assert.equal((await ack(route, { sessionId: 'x'.repeat(257) })).status, 400);
+test('session-status pushes only unread completions, validated and bounded', async () => {
+  const { bridge, routes, sessionStatusUpdates, errors } = setup();
+  const route = routes.get(SESSION_STATUS_PATH);
+  assert.equal((await ack(route, { items: [{ sessionId: 's1', failed: true }] })).status, 204);
+  assert.deepEqual(sessionStatusUpdates.at(-1), { items: [{ sessionId: 's1', failed: true }], running: [] });
+  assert.equal((await ack(route, { items: [], running: ['s1', 's2'] })).status, 204);
+  assert.deepEqual(sessionStatusUpdates.at(-1), { items: [], running: ['s1', 's2'] });
+
+  assert.equal((await ack(route, { items: [{ sessionId: 's2', failed: 'yes' }] })).status, 400);
+  assert.equal((await ack(route, { items: [{ sessionId: 42 }] })).status, 400);
+  assert.equal((await ack(route, { items: [{ sessionId: 'x'.repeat(257) }] })).status, 400);
+  assert.equal((await ack(route, { items: {} })).status, 400);
+  assert.equal((await ack(route, { items: Array.from({ length: 65 }, (_, i) => ({ sessionId: 's' + i })) })).status, 400);
+  assert.equal((await ack(route, { sessionId: 's1' })).status, 400);
+  assert.equal((await ack(route, { items: [], running: 's1' })).status, 400);
+  assert.equal((await ack(route, { items: [], running: [null] })).status, 400);
+  assert.equal((await ack(route, { items: [], running: ['x'.repeat(257)] })).status, 400);
+  assert.equal((await ack(route, { items: [], running: Array.from({ length: 65 }, (_, i) => 's' + i) })).status, 400);
   assert.equal((await ack(route, {}, 'GET')).status, 405);
   assert.equal((await ack(route, '{bad json')).status, 400);
   assert.equal((await ack(route, '[]')).status, 400);
   assert.equal((await ack(route, '')).status, 400);
-  assert.equal(presences.length, 4);
+  assert.equal((await ack(route, '{"items":[' + '{"sessionId":"s"},'.repeat(3000) + ']}')).status, 413);
+  assert.equal(sessionStatusUpdates.length, 2);
   assert.equal(errors.length, 1);
   bridge.dispose();
 });
