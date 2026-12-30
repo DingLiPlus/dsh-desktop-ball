@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/DingLiPlus/dsh-desktop-ball/compare/v0.6.0...v0.6.1) (2026-12-30)
+
+
+### 修复
+
+* 过滤子代理会话并修复读态同步引用 ([17e2883](https://github.com/DingLiPlus/dsh-desktop-ball/commit/17e28834a74d04ece7b6ea94f6658c1c078c20f4))
+
 ## [0.6.0](https://github.com/DingLiPlus/dsh-desktop-ball/compare/v0.5.1...v0.6.0) (2026-12-30)
 
 
