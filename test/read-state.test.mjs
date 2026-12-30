@@ -71,3 +71,45 @@ test('dismissing from the ball holds the reminder only while DSH still reports i
   await tick();
   assert.equal(agg.view().sessions.find((r) => r.id === 's').reminder, 'completed');
 });
+
+test('auxiliary subagent sessions never become ball rows or completion reminders', async () => {
+  const clock = { t: 1000 };
+  const agg = createAggregator({ now: () => clock.t });
+  const sync = createReadStateSync({
+    agg,
+    publish: () => {},
+    debounceMs: 5,
+    isHiddenSession: (id) => id.startsWith('mnemon-review-'),
+  });
+  sync.handleSessionStatus({
+    items: [
+      { sessionId: 'main', failed: false },
+      { sessionId: 'mnemon-review-v1-1', failed: false },
+    ],
+    running: ['mnemon-review-v1-1'],
+  });
+  await tick();
+  let rows = agg.view().sessions;
+  assert.deepEqual(rows.map((r) => r.id), ['main']);
+  assert.equal(rows.find((r) => r.id === 'main').reminder, 'completed');
+  assert.equal(agg.snapshot().total, 1);
+
+  // A hidden subagent only completing later must not surface either.
+  clock.t = 2000;
+  sync.handleSessionStatus({
+    items: [{ sessionId: 'mnemon-review-v1-2', failed: true }],
+    running: [],
+  });
+  await tick();
+  rows = agg.view().sessions;
+  assert.equal(rows.some((r) => r.id.startsWith('mnemon-review-')), false);
+  assert.equal(agg.snapshot().error, 0);
+  sync.dispose();
+});
+
+test('known flips once the status table has been reported', () => {
+  const { sync } = setup();
+  assert.equal(sync.known, false);
+  sync.handleSessionStatus({ items: [], running: [] });
+  assert.equal(sync.known, true);
+});

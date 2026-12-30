@@ -171,6 +171,8 @@ test('session status linkage is wired end to end: subscribe, push unread, drive 
   assert.match(client, /failed: state\.completionFailed === true/);
   assert.match(client, /status\.subscribe\(\(\) =>/);
   assert.match(client, /state\.running === true/);
+  assert.match(client, /row\.origin === 'subagent' \|\| row\.origin === 'side'/);
+  assert.match(client, /if \(hidden\.has\(sessionId\)\) continue;/);
   assert.match(client, /status\.readingReady/);
   assert.match(client, /if \(!statusReady\(current\)\) return/);
   assert.match(client, /\/__dsh\/desktop-ball\/session-status/);
@@ -186,11 +188,14 @@ test('session status linkage is wired end to end: subscribe, push unread, drive 
   assert.match(bridge, /typeof failed !== 'boolean'/);
   assert.match(bridge, /invalid-running/);
   // Host: debounced read-state arbitration, shared by completion and error.
-  assert.match(host, /const readState = createReadStateSync\(\{ agg, publish, log: hostLog \}\)/);
+  assert.match(host, /const readState = createReadStateSync\(\{ agg, publish, log: hostLog, isHiddenSession: isAuxiliarySession \}\)/);
+  assert.match(host, /isHiddenSession: isAuxiliarySession/);
   assert.match(host, /onSessionStatus: readState\.handleSessionStatus/);
   assert.match(readState, /const READ_STATE_DEBOUNCE_MS = 300/);
   assert.match(readState, /agg\.markCompleted\(sessionId, \{ failed \}\)/);
-  assert.match(host, /if \(sessionStatusKnown\) return;\s*agg\.setError/);
+  assert.match(host, /if \(readState\.known\) return;\s*agg\.setError/);
+  assert.doesNotMatch(host, /sessionStatusKnown/);
+  assert.match(host, /readState\.scheduleCompletion\(id, false\)/);
   assert.match(host, /agg\.endTurn\(id, \{ kind: 'status-driven' \}\)/);
   assert.match(readState, /if \(!runningNow\.has\(sessionId\)\) scheduleCompletion\(sessionId, failed\)/);
   // Regression: the shared snapshot's running flag must not rewrite the ball's

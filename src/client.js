@@ -254,6 +254,22 @@ const CSS = [
       }
     }
 
+    // DSH's status table also lists subagent and side sessions. The sidebar
+    // never renders those as rows, so they must not become ball reminders.
+    function auxiliarySessionIds(ctx) {
+      const hidden = new Set();
+      try {
+        const sessions = (typeof ctx.get === 'function' ? ctx.get('sessions') : undefined) || ctx.sessions;
+        const list = sessions && sessions.list && typeof sessions.list.getSnapshot === 'function'
+          ? sessions.list.getSnapshot() : undefined;
+        const byId = list && list.byId ? list.byId : {};
+        for (const [sessionId, row] of Object.entries(byId)) {
+          if (row && (row.origin === 'subagent' || row.origin === 'side')) hidden.add(sessionId);
+        }
+      } catch { /* best effort: the Host also filters known subagents */ }
+      return hidden;
+    }
+
     function SliderRow({ id, label, hint, value, min, max, step, display, disabled, onChange }) {
       const hintId = id + '-hint';
       return h('div', { className: 'dsb-row' },
@@ -835,8 +851,10 @@ const CSS = [
             const status = sessionStatusService(ctx);
             const items = [];
             const running = [];
+            const hidden = auxiliarySessionIds(ctx);
             if (status && typeof status.getSnapshot === 'function') {
               for (const [sessionId, state] of status.getSnapshot()) {
+                if (hidden.has(sessionId)) continue;
                 if (state && state.completionUnread === true) items.push({ sessionId, failed: state.completionFailed === true });
                 if (state && state.running === true) running.push(sessionId);
               }

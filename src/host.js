@@ -428,7 +428,19 @@ export function apply(ctx, rawConfig) {
   }
 
   // ------------------------------------------------------------ session status sync
-  const readState = createReadStateSync({ agg, publish, log: hostLog });
+  // DSH keeps subagent and side sessions in its status table, but the sidebar
+  // never shows them as rows. They must not become standalone ball reminders:
+  // a subagent has no row to jump to and would otherwise appear unnamed.
+  function isAuxiliarySession(sessionId) {
+    try {
+      const agent = typeof ctx.agents?.get === 'function' ? ctx.agents.get(sessionId) : undefined;
+      const origin = agent?.session?.header?.origin;
+      if (origin === 'subagent' || origin === 'side') return true;
+    } catch { /* fall through to the session root cache */ }
+    const root = sessionRoots.rootForSession(sessionId);
+    return root !== undefined && root !== sessionId;
+  }
+  const readState = createReadStateSync({ agg, publish, log: hostLog, isHiddenSession: isAuxiliarySession });
 
   function failOverlayActivation(requestId) {
     writeOverlay({ type: 'activation-result', requestId, ok: false, reason: 'open-failed' });
@@ -702,7 +714,7 @@ export function apply(ctx, rawConfig) {
     // With the read-state link live, an unread failed completion arrives
     // through the shared status table; showing it here too would flash the
     // ball for an error DSH already acknowledges in the foreground view.
-    if (sessionStatusKnown) return;
+    if (readState.known) return;
     agg.setError(agent.id);
     publish();
   }), { global: true });
@@ -765,7 +777,7 @@ export function apply(ctx, rawConfig) {
     if (typeof id !== 'string' || id.length === 0) return;
     if (event.type === 'turn/end') {
       const reason = event.data?.reason;
-      if (sessionStatusKnown) {
+      if (readState.known) {
         // Transient hygiene only: neutral reason clears in-flight markers and
         // stale completion without creating a reminder. The read state drives
         // the reminder, so a completion or error the foreground view already
@@ -776,7 +788,7 @@ export function apply(ctx, rawConfig) {
       } else if (reason !== null && typeof reason === 'object' && reason.kind === 'completed') {
         agg.endTurn(id);
         refreshSessionMeta(session);
-        scheduleCompletion(id, false);
+        readState.scheduleCompletion(id, false);
         publish();
       } else {
         agg.endTurn(id, reason);

@@ -12,9 +12,10 @@ export const MAX_MARK_READ_IDS = 64;
  *   publish: () => void,
  *   log?: (message: string) => void,
  *   debounceMs?: number,
+ *   isHiddenSession?: (sessionId: string) => boolean,
  * }} options
  */
-export function createReadStateSync({ agg, publish, log = () => {}, debounceMs = READ_STATE_DEBOUNCE_MS }) {
+export function createReadStateSync({ agg, publish, log = () => {}, debounceMs = READ_STATE_DEBOUNCE_MS, isHiddenSession = () => false }) {
   const pendingCompletions = new Map();
   const lastUnread = new Map();
   const dismissedUnread = new Set();
@@ -23,6 +24,10 @@ export function createReadStateSync({ agg, publish, log = () => {}, debounceMs =
   // while turn events only do transient hygiene. Before that first report
   // the event-driven path stays as a fallback.
   let sessionStatusKnown = false;
+
+  function isHidden(sessionId) {
+    try { return isHiddenSession(sessionId) === true; } catch { return false; }
+  }
 
   function cancelPending(sessionId) {
     const pending = pendingCompletions.get(sessionId);
@@ -69,11 +74,15 @@ export function createReadStateSync({ agg, publish, log = () => {}, debounceMs =
       const next = new Map();
       for (const { sessionId, failed } of Array.isArray(items) ? items : []) {
         if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > 256) continue;
+        if (isHidden(sessionId)) continue;
         next.set(sessionId, failed === true);
       }
       const runningNow = new Set();
       for (const sessionId of Array.isArray(running) ? running : []) {
         if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 256) runningNow.add(sessionId);
+      }
+      for (const sessionId of [...runningNow]) {
+        if (isHidden(sessionId)) runningNow.delete(sessionId);
       }
       // The shared table's running flag only gates completion reminders here
       // (as the sidebar hides unread behind running). The ball's running state
@@ -134,6 +143,7 @@ export function createReadStateSync({ agg, publish, log = () => {}, debounceMs =
   }
 
   return {
+    get known() { return sessionStatusKnown; },
     pendingCompletions,
     lastUnread,
     dismissedUnread,
